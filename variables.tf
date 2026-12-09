@@ -72,6 +72,18 @@ variable "metadata_logger" {
       retention_days           = optional(number, 30)
       public_access_prevention = optional(string, "enforced")
     }))
+
+    # Ingress traffic setting for the Cloud Run service (INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, or INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER).
+    ingress = optional(string, "INGRESS_TRAFFIC_ALL")
+
+    # Optional Direct VPC Egress or Serverless VPC Access connector configuration.
+    vpc_access = optional(object({
+      connector = optional(string)
+      egress    = optional(string, "ALL_TRAFFIC")
+      network   = optional(string)
+      subnet    = optional(string)
+      tags      = optional(list(string))
+    }))
   })
   default     = {}
   description = "Configuration settings for the metadata logger."
@@ -149,6 +161,9 @@ variable "ces_tracer" {
 
     # The name of the Cloud Run service and prefix for related resources.
     service_name = optional(string, "ces-tracer")
+
+    # Ingress traffic setting for the Cloud Run service (INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, or INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER).
+    ingress = optional(string, "INGRESS_TRAFFIC_ALL")
 
     # Optional Direct VPC Egress or Serverless VPC Access connector configuration.
     vpc_access = optional(object({

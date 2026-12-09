@@ -62,6 +62,8 @@ project.
         *   `enable_apis`: (boolean, optional) Whether to automatically enable required GCP service APIs. Defaults to `true`.
         *   `trigger_type`: (string, optional) The trigger type to use for GCS events (`"eventarc"` or `"pubsub"`). Defaults to `"eventarc"`. Use `"pubsub"` for dual-region buckets (e.g., Canada) or advanced reliability features.
         *   `service_name`: (string, optional) The name of the Cloud Run service. Defaults to `"metadata-logger"`.
+        *   `ingress`: (string, optional) Cloud Run ingress setting (`"INGRESS_TRAFFIC_ALL"`, `"INGRESS_TRAFFIC_INTERNAL_ONLY"`, or `"INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"`). Defaults to `"INGRESS_TRAFFIC_ALL"`. Set to `"INGRESS_TRAFFIC_INTERNAL_ONLY"` to restrict access to same-project Eventarc/Pub/Sub and VPC traffic.
+        *   `vpc_access`: (object, optional) Direct VPC Egress (`network`, `subnet`, `tags`) or Serverless VPC Access (`connector`) configuration with `egress` (defaults to `"ALL_TRAFFIC"`) for environments with Cloud Run egress org policies or VPC Service Controls perimeters. Defaults to `null`.
     *   `enable_metadata_dashboards`: (boolean, optional) Whether to deploy the metadata log-based calls and chats dashboards and metrics. Defaults to `false`.
     *   `metadata_dashboards`: (object, optional) Configuration settings for the metadata log-based dashboards (used when `enable_metadata_dashboards = true`):
         *   `custom_log_name`: (string, optional) Identifier for custom metadata milestone logs (defaults to `"contactcenteraiplatform.googleapis.com%2Fmetadata"`).
@@ -82,6 +84,7 @@ project.
         *   `grant_project_iam_roles`: (boolean, optional) Whether to automatically create project-level IAM role bindings. Defaults to `true`.
         *   `enable_apis`: (boolean, optional) Whether to automatically enable required GCP service APIs. Defaults to `true`.
         *   `service_name`: (string, optional) The name of the Cloud Run service. Defaults to `"ces-tracer"`.
+        *   `ingress`: (string, optional) Cloud Run ingress setting (`"INGRESS_TRAFFIC_ALL"`, `"INGRESS_TRAFFIC_INTERNAL_ONLY"`, or `"INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"`). Defaults to `"INGRESS_TRAFFIC_ALL"`. Set to `"INGRESS_TRAFFIC_INTERNAL_ONLY"` to restrict access to same-project Pub/Sub push and VPC traffic (note: direct `curl` invocations from outside the VPC require `"INGRESS_TRAFFIC_ALL"`).
         *   `vpc_access`: (object, optional) Direct VPC Egress (`network`, `subnet`, `tags`) or Serverless VPC Access (`connector`) configuration with `egress` (defaults to `"ALL_TRAFFIC"`) for environments with Cloud Run egress org policies or VPC Service Controls perimeters. Defaults to `null`.
 
     The easiest way to pass these variables is via a `project.auto.tfvars` file.

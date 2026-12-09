@@ -106,3 +106,29 @@ variable "redact_pii" {
   description = "Whether to redact PII in extracted milestone logs: phone numbers under any phone-like key or suffix at any depth (phone_number, phone, mobile, ani, dnis, clid, caller_id, from_number, to_number, outbound_number, and prefixed variants such as ccaas_ani, X-PSTN-ANI, X-DNIS, userPhone, telephony-caller-id), standalone email/person-name keys (*_email, userName, full_name, customer_name, caller_name), whole sip_headers and nested feedback objects, and first_name, middle_name, last_name, name, and email in person objects (matched across snake_case and camelCase; other name fields such as queue names are kept). Root-level free-text CSAT feedback is always omitted regardless of this setting."
   default     = true
 }
+
+variable "ingress" {
+  type        = string
+  description = "Ingress traffic setting for the Cloud Run service (e.g., INGRESS_TRAFFIC_INTERNAL_ONLY to restrict to same-project Eventarc/Pub/Sub and VPC traffic). Supported values: INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER."
+  default     = "INGRESS_TRAFFIC_ALL"
+  validation {
+    condition = var.ingress == null || contains([
+      "INGRESS_TRAFFIC_ALL",
+      "INGRESS_TRAFFIC_INTERNAL_ONLY",
+      "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+    ], var.ingress)
+    error_message = "ingress must be one of INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, or INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER."
+  }
+}
+
+variable "vpc_access" {
+  type = object({
+    connector = optional(string)
+    egress    = optional(string, "ALL_TRAFFIC")
+    network   = optional(string)
+    subnet    = optional(string)
+    tags      = optional(list(string))
+  })
+  description = "Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (e.g., to route traffic inside a VPC-SC perimeter)."
+  default     = null
+}

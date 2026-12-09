@@ -94,6 +94,8 @@ gcloud projects add-iam-policy-binding <CENTRAL_OBSERVABILITY_PROJECT_ID> \
 | **trigger_type** | `string` | The trigger type to use for GCS events. Supported values: `eventarc`, `pubsub`. | `"eventarc"` | no |
 | **service_name** | `string` | The name of the Cloud Run service and prefix for related resources. | `"metadata-logger"` | no |
 | **state_bucket** | `object` | Configuration for the interaction state tracking GCS bucket (`create_bucket`, `name`, `location`, `retention_days`, `public_access_prevention` defaulting to `"enforced"`). | `null` | no |
+| **ingress** | `string` | Cloud Run ingress traffic setting (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`, or `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`). | `"INGRESS_TRAFFIC_ALL"` | no |
+| **vpc_access** | `object` | Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (`connector`, `egress`, `network`, `subnet`, `tags`). | `null` | no |
 
 ## Outputs
 
@@ -101,6 +103,29 @@ gcloud projects add-iam-policy-binding <CENTRAL_OBSERVABILITY_PROJECT_ID> \
 | :--- | :--- |
 | **cloud_run_url** | The HTTP endpoint URL of the deployed Cloud Run service. |
 | **runtime_service_account_email** | The email of the Cloud Run runtime service account. |
+
+---
+
+## Ingress & VPC Egress (Organization Policies & VPC Service Controls)
+
+* **Internal-Only Ingress (`ingress`):** By default, Cloud Run accepts traffic from all sources (`"INGRESS_TRAFFIC_ALL"`, still protected by IAM `roles/run.invoker`). To comply with `constraints/run.allowedIngress` Organization Policies or block public internet reachability, set `ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY"`. Both Eventarc and Pub/Sub push triggers created by this module live in `storage_project_id` and are permitted under internal-only ingress.
+* **VPC Egress (`vpc_access`):** When an organization restricts direct Cloud Run internet egress (`constraints/run.allowedVPCEgress`) or enforces a **VPC Service Controls** perimeter around GCS and Cloud Logging (`storage.googleapis.com`, `logging.googleapis.com`), configure `vpc_access` to attach `metadata-logger` to a VPC via **Direct VPC Egress** (`network`/`subnet`) or a **Serverless VPC Access connector** (`connector`).
+
+```hcl
+metadata_logger = {
+  storage_project_id = "my-gcs-storage-project"
+  region             = "europe-west1"
+  image_url          = "europe-west1-docker.pkg.dev/my-gcs-storage-project/my-repo/metadata-logger:latest"
+  ingress            = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+
+  vpc_access = {
+    network = "projects/my-network-project/global/networks/my-vpc"
+    subnet  = "projects/my-network-project/regions/europe-west1/subnetworks/my-subnet"
+    egress  = "ALL_TRAFFIC"
+  }
+  ...
+}
+```
 
 ---
 
