@@ -84,6 +84,7 @@ resource "google_storage_bucket" "state_bucket" {
   project                     = var.storage_project_id
   location                    = var.state_bucket.location
   uniform_bucket_level_access = true
+  public_access_prevention    = coalesce(try(var.state_bucket.public_access_prevention, null), "enforced")
   force_destroy               = false
 
   lifecycle_rule {
