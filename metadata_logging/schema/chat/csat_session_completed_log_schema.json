@@ -74,6 +74,13 @@
                     "rating": {
                       "type": "integer",
                       "description": "Metric property: rating."
+                    },
+                    "has_feedback": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted)."
                     }
                   },
                   "description": "Milestone-specific metrics and attributes payload for csat_session."

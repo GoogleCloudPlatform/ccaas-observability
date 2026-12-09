@@ -84,6 +84,13 @@
                         "null"
                       ],
                       "description": "the customer satisfaction score / rating value"
+                    },
+                    "has_feedback": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted)"
                     }
                   },
                   "description": "Milestone-specific metrics and attributes payload for csat_session."

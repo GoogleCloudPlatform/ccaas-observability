@@ -59,11 +59,14 @@
                         "integer",
                         "null"
                       ],
-                      "description": "Metric property: rating."
+                      "description": "Metric property: rating (populated only when CSAT completes prior to the initial metadata export; otherwise see csat_session_completed)."
                     },
-                    "feedback": {
-                      "type": "null",
-                      "description": "Metric property: feedback."
+                    "has_feedback": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted)."
                     },
                     "fail_reason": {
                       "type": "string",

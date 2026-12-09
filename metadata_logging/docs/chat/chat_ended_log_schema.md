@@ -17,8 +17,8 @@ Markdown representation of the CCAIPChatLog_chat_ended event schema.
 | `jsonPayload.event.payload.chat.lang` | `string` | The ISO 689 language code used during the chat session. |
 | `jsonPayload.event.payload.chat.status` | `string` | The outcome status of the chat session, e.g. finished or abandoned. |
 | `jsonPayload.event.payload.details` | `object` | Milestone-specific metrics and attributes payload for details. |
-| `jsonPayload.event.payload.details.rating` | `Nullable<integer>` | Metric property: rating. |
-| `jsonPayload.event.payload.details.feedback` | `Nullable<string>` | Metric property: feedback. |
+| `jsonPayload.event.payload.details.rating` | `Nullable<integer>` | Metric property: rating (populated only when CSAT completes prior to the initial metadata export; otherwise see `csat_session_completed`). |
+| `jsonPayload.event.payload.details.has_feedback` | `Nullable<boolean>` | Whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted). |
 | `jsonPayload.event.payload.details.fail_reason` | `Nullable<string>` | why the chat failed, e.g. agent_no_answer or client_error |
 | `jsonPayload.event.payload.details.fail_details` | `null` | Metric property: fail_details. |
 | `jsonPayload.event.payload.details.sub_status` | `Nullable<string>` | Metric property: sub_status. |
@@ -59,7 +59,7 @@ Markdown representation of the CCAIPChatLog_chat_ended event schema.
         },
         "details": {
           "rating": null,
-          "feedback": null,
+          "has_feedback": false,
           "fail_reason": "expired",
           "fail_details": null,
           "sub_status": null,

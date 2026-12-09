@@ -18,8 +18,8 @@ Markdown representation of the CCAIPCallLog_call_ended event schema.
 | `jsonPayload.event.payload.call.status` | `string` | The outcome status of the call session, e.g. finished or abandoned. |
 | `jsonPayload.event.payload.call.uuid` | `Nullable<string>` | UUID identifier of the call session. |
 | `jsonPayload.event.payload.details` | `object` | Milestone-specific metrics and attributes payload for details. |
-| `jsonPayload.event.payload.details.rating` | `Nullable<integer>` | Metric property: rating. |
-| `jsonPayload.event.payload.details.feedback` | `null` | Metric property: feedback. |
+| `jsonPayload.event.payload.details.rating` | `Nullable<integer>` | Metric property: rating (populated only when CSAT completes prior to the initial metadata export; otherwise see `csat_session_completed`). |
+| `jsonPayload.event.payload.details.has_feedback` | `Nullable<boolean>` | Whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted). |
 | `jsonPayload.event.payload.details.fail_reason` | `string` | why the call failed, e.g. agent_no_answer or client_error |
 | `jsonPayload.event.payload.details.fail_details` | `Nullable<string>` | Metric property: fail_details. |
 | `jsonPayload.event.payload.details.sub_status` | `null` | Metric property: sub_status. |
@@ -68,7 +68,7 @@ Markdown representation of the CCAIPCallLog_call_ended event schema.
         },
         "details": {
           "rating": null,
-          "feedback": null,
+          "has_feedback": false,
           "fail_reason": "nothing",
           "fail_details": null,
           "sub_status": null,
