@@ -93,6 +93,7 @@ gcloud projects add-iam-policy-binding <CENTRAL_OBSERVABILITY_PROJECT_ID> \
 | **enable_apis** | `bool` | Whether to let the module automatically enable necessary Google Cloud service APIs (run, eventarc, logging, storage, pubsub). | `true` | no |
 | **trigger_type** | `string` | The trigger type to use for GCS events. Supported values: `eventarc`, `pubsub`. | `"eventarc"` | no |
 | **service_name** | `string` | The name of the Cloud Run service and prefix for related resources. | `"metadata-logger"` | no |
+| **state_bucket** | `object` | Configuration for the interaction state tracking GCS bucket (`create_bucket`, `name`, `location`, `retention_days`, `public_access_prevention` defaulting to `"enforced"`). | `null` | no |
 
 ## Outputs
 

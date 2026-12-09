@@ -77,13 +77,14 @@ variable "service_name" {
 
 variable "state_bucket" {
   type = object({
-    create_bucket  = optional(bool, true)
-    name           = optional(string)
-    location       = optional(string)
-    retention_days = optional(number, 30)
+    create_bucket            = optional(bool, true)
+    name                     = optional(string)
+    location                 = optional(string)
+    retention_days           = optional(number, 30)
+    public_access_prevention = optional(string, "enforced")
   })
   default     = null
-  description = "Configuration for the interaction state tracking GCS bucket. If create_bucket is false, a pre-existing bucket name must be passed. If create_bucket is true, location must be specified, and name is optional (defaults to '<storage_project_id>-<service_name>-state')."
+  description = "Configuration for the interaction state tracking GCS bucket. If create_bucket is false, a pre-existing bucket name must be passed. If create_bucket is true, location must be specified, and name is optional (defaults to '<storage_project_id>-<service_name>-state'). public_access_prevention defaults to 'enforced' (supported values: 'enforced', 'inherited')."
   validation {
     condition = var.state_bucket == null || (
       try(var.state_bucket.create_bucket, true) == false ? (
@@ -93,6 +94,10 @@ variable "state_bucket" {
       )
     )
     error_message = "When state_bucket.create_bucket is false, a pre-existing state_bucket.name must be provided. When create_bucket is true, state_bucket.location must be specified."
+  }
+  validation {
+    condition     = var.state_bucket == null || contains(["enforced", "inherited"], coalesce(try(var.state_bucket.public_access_prevention, null), "enforced"))
+    error_message = "state_bucket.public_access_prevention must be either 'enforced' or 'inherited'."
   }
 }
 
