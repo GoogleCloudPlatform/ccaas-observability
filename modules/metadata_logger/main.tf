@@ -146,6 +146,7 @@ resource "google_cloud_run_v2_service" "metadata_logger" {
   name                = var.service_name
   project             = var.storage_project_id
   location            = var.region
+  ingress             = coalesce(var.ingress, "INGRESS_TRAFFIC_ALL")
   deletion_protection = false
 
   template {
@@ -195,6 +196,22 @@ resource "google_cloud_run_v2_service" "metadata_logger" {
 
     scaling {
       max_instance_count = 50
+    }
+
+    dynamic "vpc_access" {
+      for_each = var.vpc_access == null ? [] : [var.vpc_access]
+      content {
+        connector = vpc_access.value.connector
+        egress    = vpc_access.value.egress
+        dynamic "network_interfaces" {
+          for_each = vpc_access.value.network == null && vpc_access.value.subnet == null ? [] : [vpc_access.value]
+          content {
+            network    = network_interfaces.value.network
+            subnetwork = network_interfaces.value.subnet
+            tags       = network_interfaces.value.tags
+          }
+        }
+      }
     }
   }
 

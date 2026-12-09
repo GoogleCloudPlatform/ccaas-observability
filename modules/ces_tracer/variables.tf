@@ -101,6 +101,20 @@ variable "service_name" {
   }
 }
 
+variable "ingress" {
+  type        = string
+  description = "Ingress traffic setting for the Cloud Run service (e.g., INGRESS_TRAFFIC_INTERNAL_ONLY to restrict to same-project Pub/Sub push and VPC traffic; note that direct curl invocations from outside the VPC require INGRESS_TRAFFIC_ALL). Supported values: INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER."
+  default     = "INGRESS_TRAFFIC_ALL"
+  validation {
+    condition = var.ingress == null || contains([
+      "INGRESS_TRAFFIC_ALL",
+      "INGRESS_TRAFFIC_INTERNAL_ONLY",
+      "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+    ], var.ingress)
+    error_message = "ingress must be one of INGRESS_TRAFFIC_ALL, INGRESS_TRAFFIC_INTERNAL_ONLY, or INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER."
+  }
+}
+
 variable "vpc_access" {
   type = object({
     connector = optional(string)

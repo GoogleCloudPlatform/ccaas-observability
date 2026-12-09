@@ -90,6 +90,7 @@ terraform apply
 | **grant_project_iam_roles** | `bool` | Whether to let the module automatically create project-level IAM role bindings. | `true` | no |
 | **enable_apis** | `bool` | Whether to let the module automatically enable necessary Google Cloud service APIs. | `true` | no |
 | **service_name** | `string` | The name of the Cloud Run service and prefix for related resources (max 20 chars). | `"ces-tracer"` | no |
+| **ingress** | `string` | Cloud Run ingress traffic setting (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`, or `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`). | `"INGRESS_TRAFFIC_ALL"` | no |
 | **vpc_access** | `object` | Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (`connector`, `egress`, `network`, `subnet`, `tags`). | `null` | no |
 
 ## Outputs
@@ -105,9 +106,10 @@ terraform apply
 
 ---
 
-## VPC Egress (Organization Policies & VPC Service Controls)
+## Ingress & VPC Egress (Organization Policies & VPC Service Controls)
 
-When an organization does not allow Cloud Run services to egress directly to the internet — for example, when an Organization Policy restricts Cloud Run VPC egress (such as `constraints/run.allowedVPCEgress`) or when the project is protected by a **VPC Service Controls** perimeter requiring outbound Google API calls (`logging.googleapis.com`, `cloudtrace.googleapis.com`, `ces.googleapis.com`, `dialogflow.googleapis.com`) to traverse a VPC with Private Google Access — configure `vpc_access` to attach the `ces-tracer` service to a VPC via **Direct VPC Egress** (using `network`/`subnet`) or a **Serverless VPC Access connector** (using `connector`).
+* **Internal-Only Ingress (`ingress`):** By default, Cloud Run accepts traffic from all sources (`"INGRESS_TRAFFIC_ALL"`, still protected by IAM `roles/run.invoker`). To comply with `constraints/run.allowedIngress` Organization Policies or block public internet reachability, set `ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY"`. The same-project Pub/Sub push subscription created by this module is permitted under internal-only ingress; note that manual on-demand `curl` invocations from outside the project's VPC will be blocked unless `ingress = "INGRESS_TRAFFIC_ALL"` or invoked from within the VPC.
+* **VPC Egress (`vpc_access`):** When an organization does not allow Cloud Run services to egress directly to the internet — for example, when an Organization Policy restricts Cloud Run VPC egress (such as `constraints/run.allowedVPCEgress`) or when the project is protected by a **VPC Service Controls** perimeter requiring outbound Google API calls (`logging.googleapis.com`, `cloudtrace.googleapis.com`, `ces.googleapis.com`, `dialogflow.googleapis.com`) to traverse a VPC with Private Google Access — configure `vpc_access` to attach the `ces-tracer` service to a VPC via **Direct VPC Egress** (using `network`/`subnet`) or a **Serverless VPC Access connector** (using `connector`).
 
 ### Direct VPC Egress Example
 

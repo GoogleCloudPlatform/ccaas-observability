@@ -112,6 +112,7 @@ resource "google_cloud_run_v2_service" "ces_tracer" {
   name                = var.service_name
   project             = var.project_id
   location            = var.region
+  ingress             = coalesce(var.ingress, "INGRESS_TRAFFIC_ALL")
   deletion_protection = false
 
   template {
