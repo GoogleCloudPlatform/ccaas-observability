@@ -112,7 +112,7 @@
     "logName": "projects/example-ccaas-project/logs/contactcenteraiplatform.googleapis.com%2Fmetadata"
   },
   {
-    "insertId": "9a0b26b8298d79f2c0502d50180d6b53",
+    "insertId": "3a175e0a42953ebd7264e02e9169042f",
     "jsonPayload": {
       "event": {
         "name": "call_ended",
@@ -126,7 +126,7 @@
           },
           "details": {
             "rating": null,
-            "feedback": null,
+            "has_feedback": false,
             "fail_reason": "nothing",
             "fail_details": null,
             "sub_status": null,

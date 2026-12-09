@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 import hashlib
 import os
+import re
 import argparse
 
 OUTCOME_ONLY_FIELDS = {
@@ -155,34 +156,115 @@ def normalize_timestamps(obj):
 
 REDACTED = "<REDACTED>"
 
-# Keys holding phone numbers, compared after normalization (lowercase, without "_" and "-"), so that
-# e.g. phone_number, phoneNumber, caller-id and callerId all match.
-PHONE_KEYS = {"phonenumber", "phone", "mobile", "ani", "dnis", "callerid", "fromnumber", "tonumber"}
-# Keys whose whole value is redacted: SIP headers are carrier/origination data and may carry caller ID.
-REDACTED_OBJECT_KEYS = {"sipheaders"}
-# Keys redacted inside person objects (dicts containing any of PERSON_MARKER_KEYS).
-PERSON_KEYS = {"first_name", "middle_name", "last_name", "name", "email"}
-PERSON_MARKER_KEYS = {"first_name", "middle_name", "last_name", "email"}
+_CAMEL_BOUNDARY_1_RE = re.compile(r"([a-z0-9])([A-Z])")
+_CAMEL_BOUNDARY_2_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_TOKEN_SPLIT_RE = re.compile(r"[^a-zA-Z0-9]+")
+
+# Exact normalized phone-number keys (lowercase, without "_" and "-"), covering unseparated
+# variants like phonenumber, callerid, fromnumber, tonumber, and outboundnumber.
+PHONE_KEYS = {
+    "phonenumber",
+    "phone",
+    "mobile",
+    "ani",
+    "dnis",
+    "clid",
+    "callerid",
+    "fromnumber",
+    "tonumber",
+    "outboundnumber",
+}
+# Word-token suffixes identifying phone-number keys at any depth (split on "_", "-", punctuation,
+# and camelCase). Catches prefixed/custom variants such as ccaas_ani, X-PSTN-ANI, X-DNIS,
+# userPhone, and telephony-caller-id without matching unrelated keys like phone_type.
+PHONE_KEY_SUFFIXES = (
+    ("phone",),
+    ("mobile",),
+    ("ani",),
+    ("dnis",),
+    ("clid",),
+    ("phone", "number"),
+    ("caller", "id"),
+    ("from", "number"),
+    ("to", "number"),
+    ("outbound", "number"),
+)
+# Standalone PII keys redacted at any depth (even outside a person object), e.g. email,
+# user_email, customerEmail, userName, full_name, customer_name, and caller_name.
+STANDALONE_PII_KEYS = {
+    "email",
+    "username",
+    "fullname",
+    "customername",
+    "callername",
+}
+STANDALONE_PII_SUFFIXES = (
+    ("email",),
+    ("user", "name"),
+    ("full", "name"),
+    ("customer", "name"),
+    ("caller", "name"),
+)
+# Keys whose whole value is redacted at any depth: SIP headers are carrier/origination data and
+# may carry caller ID; feedback may carry free-text CSAT PII if it ever appears nested.
+REDACTED_OBJECT_KEYS = {"sipheaders", "feedback"}
+# Keys redacted inside person objects (dicts containing any of PERSON_MARKER_KEYS), compared
+# after normalization so firstName, middleName, lastName, and Email also match.
+PERSON_KEYS = {"firstname", "middlename", "lastname", "name", "email"}
+PERSON_MARKER_KEYS = {"firstname", "middlename", "lastname", "email"}
 
 
 def _normalize_key(key):
     return key.lower().replace("_", "").replace("-", "") if isinstance(key, str) else key
 
 
+def _tokenize_key(key):
+    if not isinstance(key, str):
+        return ()
+    s = _CAMEL_BOUNDARY_1_RE.sub(r"\1_\2", key)
+    s = _CAMEL_BOUNDARY_2_RE.sub(r"\1_\2", s)
+    return tuple(t.lower() for t in _TOKEN_SPLIT_RE.split(s) if t)
+
+
+def _has_suffix(tokens, suffixes):
+    return any(tokens[-len(s):] == s for s in suffixes if len(tokens) >= len(s))
+
+
+def _is_pii_key(key, is_person):
+    norm = _normalize_key(key)
+    tokens = _tokenize_key(key)
+    if norm in PHONE_KEYS or _has_suffix(tokens, PHONE_KEY_SUFFIXES):
+        return True
+    if norm in STANDALONE_PII_KEYS or _has_suffix(tokens, STANDALONE_PII_SUFFIXES):
+        return True
+    if norm in REDACTED_OBJECT_KEYS:
+        return True
+    if is_person and norm in PERSON_KEYS:
+        return True
+    return False
+
+
 def redact_pii_fields(val):
     """Redacts PII in a milestone payload (values that are None stay None).
 
-    - Phone numbers: any key in PHONE_KEYS (e.g. phone_number, ani, dnis, callerId), at any depth.
-    - SIP headers: the whole value of any sip_headers key.
-    - Person objects (dicts with first_name, middle_name, last_name or email): first_name,
-      middle_name, last_name, name and email.
+    - Phone numbers: exact phone keys (PHONE_KEYS) or keys ending in a phone token suffix
+      (PHONE_KEY_SUFFIXES, e.g. phone_number, ccaas_ani, X-PSTN-ANI, X-DNIS, userPhone,
+      telephony-caller-id, outbound_number, clid), at any depth.
+    - Standalone PII keys: email / *_email and person-name keys (userName, full_name,
+      customer_name, caller_name) at any depth.
+    - Whole-object keys: sip_headers and any nested feedback field.
+    - Person objects (dicts with first_name, middle_name, last_name, or email / *_email,
+      matched case-insensitively across snake_case/camelCase): first_name, middle_name,
+      last_name, name, and email.
     """
     if isinstance(val, dict):
-        is_person = any(k in val for k in PERSON_MARKER_KEYS)
+        is_person = any(
+            _normalize_key(k) in PERSON_MARKER_KEYS or _has_suffix(_tokenize_key(k), (("email",),))
+            for k in val
+        )
         new_dict = {}
         for k, v in val.items():
-            norm = _normalize_key(k)
-            if (is_person and k in PERSON_KEYS) or norm in PHONE_KEYS or norm in REDACTED_OBJECT_KEYS:
+            if _is_pii_key(k, is_person):
                 new_dict[k] = REDACTED if v is not None else v
             else:
                 new_dict[k] = redact_pii_fields(v)
@@ -305,6 +387,7 @@ def extract_milestones(metadata, gcs_uri, redact_pii_enabled=True, is_update=Non
     base_labels = {}
     
     rating = metadata.get("rating")
+    has_feedback = metadata.get("has_feedback")
     fail_reason = metadata.get("fail_reason")
         
     lang = metadata.get("lang")
@@ -338,7 +421,7 @@ def extract_milestones(metadata, gcs_uri, redact_pii_enabled=True, is_update=Non
                 duration_key = "chat_duration" if is_chat else "call_duration"
                 payload_details.update({
                     "rating": rating,
-                    "feedback": metadata.get("feedback"),
+                    "has_feedback": has_feedback,
                     "fail_reason": fail_reason,
                     "fail_details": metadata.get("fail_details"),
                     "sub_status": metadata.get("sub_status"),
@@ -710,8 +793,11 @@ def extract_milestones(metadata, gcs_uri, redact_pii_enabled=True, is_update=Non
         end = item.get("ended_at")
         if end:
             details = filter_timestamp_fields(item, "consumer_event_durations")
-            if is_csat and rating is not None:
-                details["rating"] = rating
+            if is_csat:
+                if rating is not None:
+                    details["rating"] = rating
+                if has_feedback is not None:
+                    details["has_feedback"] = has_feedback
                 
             events.append({
                 "timestamp": end,

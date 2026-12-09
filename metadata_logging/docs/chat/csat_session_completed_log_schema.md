@@ -24,6 +24,7 @@ Markdown representation of the CCAIPChatLog_csat_session_completed event schema.
 | `jsonPayload.event.payload.csat_session.menu_path` | `string` | Metric property: menu_path. |
 | `jsonPayload.event.payload.csat_session.lang` | `string` | Metric property: lang. |
 | `jsonPayload.event.payload.csat_session.rating` | `integer` | Metric property: rating. |
+| `jsonPayload.event.payload.csat_session.has_feedback` | `Nullable<boolean>` | Whether the end user submitted free-text CSAT feedback (the feedback text itself is omitted). |
 | `jsonPayload.message` | `string` | N/A |
 | `resource` | `object` | Google Cloud resource monitored resource metadata envelope. |
 | `resource.type` | `string` | The monitored resource type identifier (always contactcenteraiplatform.googleapis.com/ContactCenter). |
@@ -58,7 +59,8 @@ Markdown representation of the CCAIPChatLog_csat_session_completed event schema.
           "menu_path_id": 13,
           "menu_path": "web_3",
           "lang": "en",
-          "rating": 5
+          "rating": 5,
+          "has_feedback": false
         }
       }
     },

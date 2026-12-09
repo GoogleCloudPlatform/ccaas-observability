@@ -368,8 +368,8 @@ class TestCCaASMilestoneExtraction(unittest.TestCase):
         self.assertEqual(to_agent_unredacted["email"], "alice@example.com")
 
     def test_call_1418_unredacted_output_is_unchanged(self):
-        # Golden output generated before the redaction rules were extended: opting out of
-        # redaction must keep producing exactly the same log entries.
+        # Opting out of PII redaction keeps phone numbers, SIP headers, and person fields intact
+        # (free-text CSAT feedback is still omitted unconditionally and replaced by has_feedback).
         gcs_uri = "gs://example-ccaas-artifacts/example-tenant.ew1/metadata/call-1418.json"
         self.run_regression_test(
             "metadata_call-1418.json", "expected_logs_call-1418_unredacted.json", gcs_uri,
@@ -410,61 +410,203 @@ class TestCCaASMilestoneExtraction(unittest.TestCase):
         payload = {
             "participant": {
                 "phone_number": "+15550100001",
-                "virtual_agent_params": {"ani": "+15550100002", "DNIS": "+15550100003", "lang": "en"},
+                "virtual_agent_params": {
+                    "ani": "+15550100002",
+                    "DNIS": "+15550100003",
+                    "ccaas_ani": "+15550100013",
+                    "ccaas_dnis": "+15550100014",
+                    "X-PSTN-ANI": "+15550100015",
+                    "X-DNIS": "+15550100016",
+                    "telephony-caller-id": "+15550100017",
+                    "clid": "+15550100018",
+                    "context": {"userPhone": "+15550100019", "chatContext": "billing"},
+                    "lang": "en",
+                },
                 "custom": {
                     "callerId": "+15550100004",
                     "caller-id": "+15550100005",
                     "Caller_ID": "+15550100006",
                     "from_number": "+15550100007",
                     "toNumber": "+15550100008",
+                    "outbound_number": "+15550100020",
+                    "outboundNumber": "+15550100021",
                     "Phone": "+15550100009",
                     "mobile": "+15550100010",
                     "deep": [{"nested": {"phoneNumber": "+15550100011"}}],
                     "phone_type": "mobile",
-                    "missing": {"ani": None},
+                    "agent_number": "1042",
+                    "missing": {"ani": None, "ccaas_ani": None},
                 },
             }
         }
         redacted = redact_pii_fields(payload)
         participant = redacted["participant"]
+        va_params = participant["virtual_agent_params"]
         custom = participant["custom"]
         self.assertEqual(participant["phone_number"], "<REDACTED>")
-        self.assertEqual(participant["virtual_agent_params"], {"ani": "<REDACTED>", "DNIS": "<REDACTED>", "lang": "en"})
-        for key in ("callerId", "caller-id", "Caller_ID", "from_number", "toNumber", "Phone", "mobile"):
+        self.assertEqual(
+            va_params,
+            {
+                "ani": "<REDACTED>",
+                "DNIS": "<REDACTED>",
+                "ccaas_ani": "<REDACTED>",
+                "ccaas_dnis": "<REDACTED>",
+                "X-PSTN-ANI": "<REDACTED>",
+                "X-DNIS": "<REDACTED>",
+                "telephony-caller-id": "<REDACTED>",
+                "clid": "<REDACTED>",
+                "context": {"userPhone": "<REDACTED>", "chatContext": "billing"},
+                "lang": "en",
+            },
+        )
+        for key in (
+            "callerId", "caller-id", "Caller_ID", "from_number", "toNumber",
+            "outbound_number", "outboundNumber", "Phone", "mobile",
+        ):
             self.assertEqual(custom[key], "<REDACTED>", key)
         self.assertEqual(custom["deep"][0]["nested"]["phoneNumber"], "<REDACTED>")
-        # Keys that only contain a phone word are not redacted, and None stays None
+        # Keys that only contain a phone word or non-phone number are not redacted, and None stays None
         self.assertEqual(custom["phone_type"], "mobile")
+        self.assertEqual(custom["agent_number"], "1042")
         self.assertIsNone(custom["missing"]["ani"])
+        self.assertIsNone(custom["missing"]["ccaas_ani"])
 
     def test_redact_pii_fields_person_objects_and_sip_headers(self):
         payload = {
             "to_agent": {"first_name": "Alice", "middle_name": "B", "last_name": "Smith", "name": "Alice B Smith", "email": "alice@example.com", "id": 42},
+            "camel_person": {"firstName": "Bob", "middleName": "C", "lastName": "Jones", "name": "Bob Jones", "Email": "bob@example.com"},
+            "prefixed_email_person": {"user_email": "carol@example.com", "name": "Carol", "id": 7},
             "only_middle": {"middle_name": "B", "name": "Alice"},
+            "va_context": {
+                "userName": "Jane Doe",
+                "full_name": "Jane Doe",
+                "customer_name": "Jane Doe",
+                "caller_name": "Jane Doe",
+                "customerEmail": "jane@example.com",
+                "conversation_profile_name": "prod-profile",
+            },
             "menu": {"name": "Main Menu"},
             "sip_headers": {"P-Origination-ID": "abc", "From": "+15550100012"},
             "no_headers": {"sip_headers": None},
+            "nested_feedback": {"feedback": "Call me at 555-0199", "has_feedback": True},
         }
         redacted = redact_pii_fields(payload)
         self.assertEqual(
             redacted["to_agent"],
             {"first_name": "<REDACTED>", "middle_name": "<REDACTED>", "last_name": "<REDACTED>", "name": "<REDACTED>", "email": "<REDACTED>", "id": 42},
         )
+        self.assertEqual(
+            redacted["camel_person"],
+            {"firstName": "<REDACTED>", "middleName": "<REDACTED>", "lastName": "<REDACTED>", "name": "<REDACTED>", "Email": "<REDACTED>"},
+        )
+        self.assertEqual(
+            redacted["prefixed_email_person"],
+            {"user_email": "<REDACTED>", "name": "<REDACTED>", "id": 7},
+        )
         # A dict with middle_name counts as a person object
         self.assertEqual(redacted["only_middle"], {"middle_name": "<REDACTED>", "name": "<REDACTED>"})
+        self.assertEqual(
+            redacted["va_context"],
+            {
+                "userName": "<REDACTED>",
+                "full_name": "<REDACTED>",
+                "customer_name": "<REDACTED>",
+                "caller_name": "<REDACTED>",
+                "customerEmail": "<REDACTED>",
+                "conversation_profile_name": "prod-profile",
+            },
+        )
         # name outside person objects (e.g. menu or queue names) is kept
         self.assertEqual(redacted["menu"], {"name": "Main Menu"})
         self.assertEqual(redacted["sip_headers"], "<REDACTED>")
         self.assertIsNone(redacted["no_headers"]["sip_headers"])
+        self.assertEqual(redacted["nested_feedback"], {"feedback": "<REDACTED>", "has_feedback": True})
+
+    def test_feedback_dropped_unconditionally_and_has_feedback_emitted(self):
+        base_csat = [
+            {
+                "id": 91,
+                "duration": 12,
+                "type": "csat",
+                "event": "finished",
+                "menu_path_id": 8,
+                "menu_path": "support",
+                "lang": "en",
+                "started_at": "2026-03-23T13:16:47.000-07:00",
+                "ended_at": "2026-03-23T13:16:59.000-07:00",
+            }
+        ]
+        call_metadata = {
+            "id": 7001,
+            "call_type": "Voice Inbound (IVR)",
+            "status": "failed",
+            "lang": "en",
+            "created_at": "2026-03-23T13:12:51.000-07:00",
+            "ends_at": "2026-03-23T13:16:46.000-07:00",
+            "updated_at": "2026-03-23T13:16:59.000-07:00",
+            "rating": 5,
+            "has_feedback": True,
+            "feedback": "Great agent, please call me back at +15550199999!",
+            "fail_reason": "voip_twilio_error",
+            "fail_details": "SIP 503 Service Unavailable after 120 seconds",
+            "consumer_event_durations": base_csat,
+        }
+        chat_metadata = {
+            "id": 7002,
+            "chat_type": "Messaging Inbound (Web Chat)",
+            "status": "finished",
+            "lang": "en",
+            "created_at": "2026-03-23T13:12:51.000-07:00",
+            "ends_at": "2026-03-23T13:16:46.000-07:00",
+            "updated_at": "2026-03-23T13:16:59.000-07:00",
+            "rating": 4,
+            "has_feedback": True,
+            "feedback": "My email is jane.doe@example.com",
+            "fail_details": "upstream timeout",
+            "consumer_event_durations": base_csat,
+        }
+
+        for redact in (True, False):
+            call_events = extract_milestones(call_metadata, "gs://b/metadata/call-7001.json", redact_pii_enabled=redact)
+            serialized_call = json.dumps(call_events)
+            self.assertNotIn('"feedback"', serialized_call)
+            self.assertNotIn("call me back", serialized_call)
+
+            call_ended = [m for m in call_events if m["event_name"] == "call_ended"][0]
+            call_details = call_ended["payload"]["event"]["payload"]["details"]
+            self.assertNotIn("feedback", call_details)
+            self.assertTrue(call_details["has_feedback"])
+            self.assertEqual(call_details["rating"], 5)
+            self.assertEqual(call_details["fail_details"], "SIP 503 Service Unavailable after 120 seconds")
+
+            call_csat = [m for m in call_events if m["event_name"] == "csat_session_completed"][0]
+            csat_payload = call_csat["payload"]["event"]["payload"]["csat_session"]
+            self.assertEqual(csat_payload["rating"], 5)
+            self.assertTrue(csat_payload["has_feedback"])
+
+            chat_events = extract_milestones(chat_metadata, "gs://b/metadata/chat-7002.json", redact_pii_enabled=redact)
+            serialized_chat = json.dumps(chat_events)
+            self.assertNotIn('"feedback"', serialized_chat)
+            self.assertNotIn("jane.doe@example.com", serialized_chat)
+
+            chat_ended = [m for m in chat_events if m["event_name"] == "chat_ended"][0]
+            chat_details = chat_ended["payload"]["event"]["payload"]["details"]
+            self.assertNotIn("feedback", chat_details)
+            self.assertTrue(chat_details["has_feedback"])
+            self.assertEqual(chat_details["fail_details"], "upstream timeout")
+
+            chat_csat = [m for m in chat_events if m["event_name"] == "csat_session_completed"][0]
+            self.assertTrue(chat_csat["payload"]["event"]["payload"]["csat_session"]["has_feedback"])
 
     def test_redacted_fixture_output_contains_no_phone_numbers_or_emails(self):
         # Guard test: with redaction on, no E.164 phone number or email may appear anywhere
-        # in the log entries produced for the repo fixtures.
+        # in the log entries produced for the repo fixtures, and feedback is never emitted.
         for name in FIXTURES:
             gcs_uri = f"gs://example-ccaas-artifacts/example-tenant.ew1/metadata/{name}.json"
             text = json.dumps(self.build_log_entries(f"metadata_{name}.json", gcs_uri))
             self.assertEqual(E164_RE.findall(text), [], f"phone number in redacted output for {name}")
             self.assertEqual(EMAIL_RE.findall(text), [], f"email in redacted output for {name}")
+            self.assertNotIn('"feedback"', text, f"feedback key in output for {name}")
 
 if __name__ == "__main__":
     unittest.main()

@@ -56,7 +56,7 @@
     "logName": "projects/example-ccaas-project/logs/contactcenteraiplatform.googleapis.com%2Fmetadata"
   },
   {
-    "insertId": "fb9ccae01bea10c6bd1ce02e7358c90a",
+    "insertId": "8743b5c7457891b390ea4618b7b548b8",
     "jsonPayload": {
       "event": {
         "name": "chat_ended",
@@ -70,7 +70,7 @@
           },
           "details": {
             "rating": null,
-            "feedback": null,
+            "has_feedback": false,
             "fail_reason": null,
             "fail_details": null,
             "sub_status": null,

@@ -98,6 +98,6 @@ variable "state_bucket" {
 
 variable "redact_pii" {
   type        = bool
-  description = "Whether to redact PII in extracted milestone logs: phone numbers under any phone-like key at any depth (phone_number, phone, mobile, ani, dnis, caller_id, from_number, to_number; matched case-insensitively, ignoring _, - and camelCase, e.g. callerId), whole sip_headers objects, and first_name, middle_name, last_name, name, and email in person objects (objects containing first_name, middle_name, last_name, or email; other name fields such as queue names are kept)."
+  description = "Whether to redact PII in extracted milestone logs: phone numbers under any phone-like key or suffix at any depth (phone_number, phone, mobile, ani, dnis, clid, caller_id, from_number, to_number, outbound_number, and prefixed variants such as ccaas_ani, X-PSTN-ANI, X-DNIS, userPhone, telephony-caller-id), standalone email/person-name keys (*_email, userName, full_name, customer_name, caller_name), whole sip_headers and nested feedback objects, and first_name, middle_name, last_name, name, and email in person objects (matched across snake_case and camelCase; other name fields such as queue names are kept). Root-level free-text CSAT feedback is always omitted regardless of this setting."
   default     = true
 }

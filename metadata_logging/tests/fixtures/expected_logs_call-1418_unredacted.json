@@ -112,7 +112,7 @@
     "logName": "projects/example-ccaas-project/logs/contactcenteraiplatform.googleapis.com%2Fmetadata"
   },
   {
-    "insertId": "35554b5041de316946030923440db7cb",
+    "insertId": "14d9a4cd6a33150827ee6301a28ea51e",
     "jsonPayload": {
       "event": {
         "name": "call_ended",
@@ -126,7 +126,7 @@
           },
           "details": {
             "rating": 5,
-            "feedback": null,
+            "has_feedback": false,
             "fail_reason": "nothing",
             "fail_details": null,
             "sub_status": null,
@@ -1710,7 +1710,7 @@
     "logName": "projects/example-ccaas-project/logs/contactcenteraiplatform.googleapis.com%2Fmetadata"
   },
   {
-    "insertId": "08725495257ce90b1804f8acf8bf0485",
+    "insertId": "229c5d23bd5fcac2268368cd43ddfee2",
     "jsonPayload": {
       "event": {
         "name": "csat_session_completed",
@@ -1729,7 +1729,8 @@
             "menu_path_id": 8,
             "menu_path": "menu-path-test/optional-dispositions_menu-8",
             "lang": "en",
-            "rating": 5
+            "rating": 5,
+            "has_feedback": false
           }
         }
       },
