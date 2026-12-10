@@ -1,6 +1,6 @@
 # CXAS Tracer Terraform Module
 
-This module deploys the **CXAS Tracer** (`ces-tracer`) — a lightweight, secure Cloud Run service (written in Python) and a Log Router sink → Pub/Sub push delivery pipeline inside a Dialogflow / **CX Agent Studio (CXAS)** project. Whenever a conversation finishes and emits a `google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation` audit log, the service automatically resolves the associated CXAS App, retrieves the conversation turns and spans via the Customer Engagement Suite (CES) v1 REST API (`ces.googleapis.com`), correlates Dialogflow audit logs, `incoming_call` logs, and `ces.googleapis.com%2Fresponses` logs, and exports the reconstructed hierarchical trace to **Google Cloud Trace**.
+This module deploys the **CXAS Tracer** (`ces-tracer`) — a lightweight, secure Cloud Run service (written in Python) and a Log Router sink → Pub/Sub push delivery pipeline inside a Dialogflow / **CX Agent Studio (CXAS)** project. Whenever a conversation finishes and emits a `google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation` audit log, the service automatically resolves the associated CXAS App, retrieves the conversation turns and spans via the Customer Engagement Suite (CES) v1 REST API (`ces.googleapis.com`), correlates Dialogflow audit logs, `incoming_call` logs, and `ces.googleapis.com%2Fresponses` logs, and exports the reconstructed hierarchical trace over **OTLP/HTTP** (defaulting to Google Cloud Telemetry API `https://telemetry.googleapis.com/v1/traces`, or any custom in-VPC OpenTelemetry Collector).
 
 ---
 
@@ -92,6 +92,10 @@ terraform apply
 | **service_name** | `string` | The name of the Cloud Run service and prefix for related resources (max 20 chars). | `"ces-tracer"` | no |
 | **ingress** | `string` | Cloud Run ingress traffic setting (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`, or `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`). | `"INGRESS_TRAFFIC_ALL"` | no |
 | **vpc_access** | `object` | Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (`connector`, `egress`, `network`, `subnet`, `tags`). | `null` | no |
+| **otlp_endpoint** | `string` | Optional custom OTLP/HTTP endpoint URL for trace export (base URL or full `/v1/traces` URL). Defaults to `https://telemetry.googleapis.com/v1/traces` using Google ADC. Custom endpoints are called without authentication headers. | `null` | no |
+| **otlp_protocol** | `string` | OTLP/HTTP serialization protocol (`http/protobuf` or `http/json`). | `"http/protobuf"` | no |
+| **otlp_insecure** | `bool` | Disable TLS certificate verification when exporting to a custom HTTPS OTLP endpoint (e.g., an internal VPC collector with a self-signed cert). Ignored for Google Cloud Telemetry API endpoints. | `false` | no |
+| **otlp_service_name** | `string` | Optional OpenTelemetry `service.name` resource attribute (`OTEL_SERVICE_NAME`). Defaults to `service_name`. | `null` | no |
 
 ## Outputs
 
@@ -131,6 +135,30 @@ ces_tracer = {
 }
 ```
 
+### Custom In-VPC OTLP Collector Example (e.g. Forwarding to Dynatrace)
+
+```hcl
+enable_ces_tracer = true
+
+ces_tracer = {
+  project_id = "my-ces-project"
+  region     = "europe-west1"
+  image_url  = "europe-west1-docker.pkg.dev/my-ces-project/my-repo/ces-tracer:latest"
+
+  otlp_endpoint = "https://otel-collector.internal:4318" # appends /v1/traces automatically
+  otlp_protocol = "http/protobuf"
+  otlp_insecure = true # only if collector uses an internal self-signed TLS cert
+
+  vpc_access = {
+    network = "projects/my-network-project/global/networks/my-vpc"
+    subnet  = "projects/my-network-project/regions/europe-west1/subnetworks/my-subnet"
+    egress  = "ALL_TRAFFIC"
+  }
+}
+```
+
+> **Note on custom OTLP endpoints:** When `otlp_endpoint` targets a non-Google host, `ces-tracer` does **not** attach Google ADC Bearer tokens, automatically skips the Cloud Trace v1 `skip_if_trace_exists` check, and sends unauthenticated OTLP/HTTP requests directly to your collector.
+
 ---
 
 ## Project-Level IAM Roles Management (Project Factory Compatibility)
@@ -159,6 +187,7 @@ If you set `enable_apis = false`, ensure the following APIs are enabled beforeha
 * `cloudresourcemanager.googleapis.com`
 * `logging.googleapis.com`
 * `cloudtrace.googleapis.com`
+* `telemetry.googleapis.com` (required when exporting to the default Google Cloud Telemetry API OTLP endpoint)
 * `ces.googleapis.com`
 * `dialogflow.googleapis.com`
 * `pubsub.googleapis.com`

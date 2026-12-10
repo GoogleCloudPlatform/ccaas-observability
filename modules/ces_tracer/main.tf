@@ -36,6 +36,7 @@ resource "google_project_service" "services" {
     "cloudresourcemanager.googleapis.com",
     "logging.googleapis.com",
     "cloudtrace.googleapis.com",
+    "telemetry.googleapis.com",
     "ces.googleapis.com",
     "dialogflow.googleapis.com",
     "pubsub.googleapis.com"
@@ -145,6 +146,26 @@ resource "google_cloud_run_v2_service" "ces_tracer" {
       env {
         name  = "INITIAL_DELAY_SECONDS"
         value = tostring(var.initial_delay_seconds)
+      }
+
+      env {
+        name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+        value = var.otlp_endpoint == null ? "" : var.otlp_endpoint
+      }
+
+      env {
+        name  = "OTEL_EXPORTER_OTLP_PROTOCOL"
+        value = var.otlp_protocol
+      }
+
+      env {
+        name  = "OTEL_EXPORTER_OTLP_INSECURE"
+        value = tostring(var.otlp_insecure)
+      }
+
+      env {
+        name  = "OTEL_SERVICE_NAME"
+        value = coalesce(var.otlp_service_name, var.service_name)
       }
 
       env {

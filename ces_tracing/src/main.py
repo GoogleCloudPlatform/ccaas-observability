@@ -12,29 +12,48 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Cloud Run service for ingesting CES conversation traces into Google Cloud Trace."""
+"""Cloud Run service for ingesting CES conversation traces via OTLP/HTTP."""
 
 import json
 import logging
+import math
 import os
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from flask import Flask, request
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
-from google.api_core.exceptions import BadRequest, InvalidArgument
-from google.cloud import trace_v2
-from google.protobuf import timestamp_pb2
-from google.rpc import status_pb2
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+    ExportTraceServiceResponse,
+)
+from opentelemetry.proto.common.v1.common_pb2 import (
+    AnyValue,
+    InstrumentationScope,
+    KeyValue,
+)
+from opentelemetry.proto.resource.v1.resource_pb2 import Resource
+from opentelemetry.proto.trace.v1.trace_pb2 import (
+    ResourceSpans,
+    ScopeSpans,
+    Span,
+    Status,
+)
+import requests
 
 from transform import (
     MAX_ATTRIBUTE_STRING_BYTES,
     MAX_DISPLAY_NAME_BYTES,
     MAX_STATUS_MESSAGE_BYTES,
+    OTLP_SPAN_KIND_INTERNAL,
+    build_otlp_export_trace_request_json,
     convert_to_trace_spans,
+    datetime_to_unix_nano,
     extract_complete_conversation_event,
+    extract_trace_id_from_span,
     hash_to_trace_id,
     parse_ces_agent_resource,
     truncate_str,
@@ -46,6 +65,9 @@ logger = logging.getLogger("ces_tracer_app")
 
 app = Flask(__name__)
 
+DEFAULT_OTLP_TRACES_ENDPOINT = "https://telemetry.googleapis.com/v1/traces"
+_GCP_TELEMETRY_HOST_RE = re.compile(r"^(?:[a-z0-9-]+-)?telemetry\.googleapis\.com$")
+
 # Read environment configurations
 PROJECT_ID = os.getenv("PROJECT_ID", "")
 TRACE_PROJECT_ID = os.getenv("TRACE_PROJECT_ID", "")
@@ -53,6 +75,59 @@ APP_CONFIGS_STR = os.getenv("APP_CONFIGS", "[]")
 REDACT_PII = os.getenv("REDACT_PII", "true").strip().lower() in ("true", "1", "yes")
 INITIAL_DELAY_SECONDS = float(os.getenv("INITIAL_DELAY_SECONDS", "2.0"))
 SKIP_IF_TRACE_EXISTS = os.getenv("SKIP_IF_TRACE_EXISTS", "true").strip().lower() in ("true", "1", "yes")
+
+# OTLP/HTTP exporter configuration (standard OpenTelemetry environment variable names)
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
+OTEL_EXPORTER_OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+OTEL_EXPORTER_OTLP_PROTOCOL = (
+    os.getenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf").strip().lower() or "http/protobuf"
+)
+OTEL_EXPORTER_OTLP_INSECURE = (
+    os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "false").strip().lower() in ("true", "1", "yes")
+)
+OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "ces-tracer").strip() or "ces-tracer"
+
+
+def resolve_otlp_traces_endpoint(
+    traces_endpoint: Optional[str] = None,
+    base_endpoint: Optional[str] = None,
+) -> str:
+    """Resolves the target OTLP/HTTP traces URL following OpenTelemetry conventions.
+
+    Precedence:
+    1. OTEL_EXPORTER_OTLP_TRACES_ENDPOINT (used verbatim, per OTel spec)
+    2. OTEL_EXPORTER_OTLP_ENDPOINT (appends '/v1/traces' unless already ending with '/v1/traces')
+    3. Default Google Cloud Telemetry API: https://telemetry.googleapis.com/v1/traces
+    """
+    te = (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT if traces_endpoint is None else traces_endpoint).strip()
+    if te:
+        return te
+    be = (OTEL_EXPORTER_OTLP_ENDPOINT if base_endpoint is None else base_endpoint).strip()
+    if be:
+        stripped = be.rstrip("/")
+        if stripped.endswith("/v1/traces"):
+            return stripped
+        return f"{stripped}/v1/traces"
+    return DEFAULT_OTLP_TRACES_ENDPOINT
+
+
+def is_gcp_telemetry_endpoint(endpoint: str) -> bool:
+    """Returns True if the endpoint targets Google Cloud's Telemetry API."""
+    host = (urlparse(endpoint).hostname or "").lower()
+    return bool(_GCP_TELEMETRY_HOST_RE.match(host))
+
+
+class OtlpExportError(Exception):
+    """Base error raised when exporting spans over OTLP/HTTP fails."""
+
+
+class OtlpPermanentError(OtlpExportError):
+    """Non-retryable OTLP export error (e.g., HTTP 400 Bad Request)."""
+
+
+class OtlpRetryableError(OtlpExportError):
+    """Transient OTLP export error (e.g., HTTP 429/5xx or network error) that Pub/Sub should retry."""
+
 
 try:
     APP_CONFIGS = json.loads(APP_CONFIGS_STR)
@@ -65,13 +140,37 @@ except Exception as e:
     logger.error(f"Failed to parse APP_CONFIGS environment variable as JSON: {e}")
     APP_CONFIGS = []
 
+_startup_endpoint = resolve_otlp_traces_endpoint()
 logger.info(f"PII redaction enabled: {REDACT_PII}")
 logger.info(f"Skip if trace exists: {SKIP_IF_TRACE_EXISTS}")
+logger.info(
+    f"OTLP export target: endpoint={_startup_endpoint}, protocol={OTEL_EXPORTER_OTLP_PROTOCOL}, "
+    f"service_name={OTEL_SERVICE_NAME}, gcp_auth={is_gcp_telemetry_endpoint(_startup_endpoint)}"
+)
+if OTEL_EXPORTER_OTLP_INSECURE:
+    if is_gcp_telemetry_endpoint(_startup_endpoint):
+        logger.warning(
+            "OTEL_EXPORTER_OTLP_INSECURE=true is ignored for Google Cloud Telemetry API endpoints."
+        )
+    else:
+        logger.warning(
+            f"OTEL_EXPORTER_OTLP_INSECURE=true: TLS certificate verification is DISABLED for {_startup_endpoint}."
+        )
+        try:
+            import urllib3
 
-# In-memory caches for credentials/session, Trace client, and Dialogflow ConversationProfiles
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        except Exception:
+            pass
+if SKIP_IF_TRACE_EXISTS and not is_gcp_telemetry_endpoint(_startup_endpoint):
+    logger.info(
+        "SKIP_IF_TRACE_EXISTS is bypassed for non-GCP OTLP endpoints (Cloud Trace idempotency check not applicable)."
+    )
+
+# In-memory caches for credentials/sessions and Dialogflow ConversationProfiles
 _authorized_session: Optional[AuthorizedSession] = None
 _default_project_id: Optional[str] = None
-_trace_client: Optional[trace_v2.TraceServiceClient] = None
+_otlp_session: Optional[requests.Session] = None
 _profile_cache: Dict[str, Dict[str, Any]] = {}
 _project_id_cache: Dict[str, str] = {}
 
@@ -96,16 +195,12 @@ def get_authorized_session() -> Tuple[Optional[AuthorizedSession], Optional[str]
     return _authorized_session, _default_project_id
 
 
-def get_trace_client() -> Optional[trace_v2.TraceServiceClient]:
-    """Initializes or returns a cached Cloud Trace v2 client."""
-    global _trace_client
-    if _trace_client is None:
-        try:
-            _trace_client = trace_v2.TraceServiceClient()
-        except Exception as e:
-            logger.error(f"Failed to initialize Cloud Trace client: {e}")
-            return None
-    return _trace_client
+def get_otlp_session() -> requests.Session:
+    """Initializes or returns a cached plain HTTP session for unauthenticated custom OTLP collectors."""
+    global _otlp_session
+    if _otlp_session is None:
+        _otlp_session = requests.Session()
+    return _otlp_session
 
 
 def fetch_conversation_profile(
@@ -401,44 +496,75 @@ def fetch_ces_response_logs(
     return _query_logging_entries(session, project_id, log_filter, max_pages=5)
 
 
-def _to_protobuf_span(span_dict: Dict[str, Any]) -> trace_v2.types.Span:
-    """Converts a normalized span dictionary into a google.cloud.trace_v2.types.Span protobuf."""
-    start_pb = timestamp_pb2.Timestamp()
-    start_pb.FromDatetime(span_dict["start_time"])
+def _to_otlp_key_value(key: str, val: Any) -> KeyValue:
+    """Converts a primitive attribute into an OTLP KeyValue protobuf message."""
+    if isinstance(val, bool):
+        return KeyValue(key=str(key), value=AnyValue(bool_value=val))
+    if isinstance(val, int):
+        return KeyValue(key=str(key), value=AnyValue(int_value=val))
+    if isinstance(val, float) and math.isfinite(val):
+        return KeyValue(key=str(key), value=AnyValue(double_value=val))
+    return KeyValue(
+        key=str(key),
+        value=AnyValue(string_value=truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)),
+    )
 
-    end_pb = timestamp_pb2.Timestamp()
-    end_pb.FromDatetime(span_dict["end_time"])
 
-    attr_map: Dict[str, trace_v2.types.AttributeValue] = {}
-    for k, v in (span_dict.get("attributes") or {}).items():
-        if isinstance(v, bool):
-            attr_map[k] = trace_v2.types.AttributeValue(bool_value=v)
-        elif isinstance(v, int):
-            attr_map[k] = trace_v2.types.AttributeValue(int_value=v)
-        else:
-            str_val = truncate_str(str(v), MAX_ATTRIBUTE_STRING_BYTES)
-            attr_map[k] = trace_v2.types.AttributeValue(
-                string_value=trace_v2.types.TruncatableString(value=str_val)
-            )
-
-    display_str = truncate_str(span_dict["display_name"], MAX_DISPLAY_NAME_BYTES)
+def _to_otlp_protobuf_span(span_dict: Dict[str, Any]) -> Span:
+    """Converts a normalized span dictionary into an opentelemetry.proto.trace.v1.Span protobuf."""
+    attrs = [
+        _to_otlp_key_value(k, v)
+        for k, v in (span_dict.get("attributes") or {}).items()
+        if v is not None
+    ]
 
     span_kwargs: Dict[str, Any] = {
-        "name": span_dict["name"],
-        "span_id": span_dict["span_id"],
-        "parent_span_id": span_dict.get("parent_span_id", ""),
-        "display_name": trace_v2.types.TruncatableString(value=display_str),
-        "start_time": start_pb,
-        "end_time": end_pb,
-        "attributes": trace_v2.types.Span.Attributes(attribute_map=attr_map),
+        "trace_id": bytes.fromhex(extract_trace_id_from_span(span_dict)),
+        "span_id": bytes.fromhex(span_dict["span_id"]),
+        "name": truncate_str(span_dict["display_name"], MAX_DISPLAY_NAME_BYTES),
+        "kind": int(span_dict.get("kind") or OTLP_SPAN_KIND_INTERNAL),
+        "start_time_unix_nano": datetime_to_unix_nano(span_dict["start_time"]),
+        "end_time_unix_nano": datetime_to_unix_nano(span_dict["end_time"]),
+        "attributes": attrs,
     }
+    parent_span_id = span_dict.get("parent_span_id")
+    if parent_span_id:
+        span_kwargs["parent_span_id"] = bytes.fromhex(parent_span_id)
+
     status_obj = span_dict.get("status")
     if isinstance(status_obj, dict) and status_obj.get("code"):
-        span_kwargs["status"] = status_pb2.Status(
-            code=int(status_obj["code"]),
+        span_kwargs["status"] = Status(
+            code=Status.STATUS_CODE_ERROR,
             message=truncate_str(str(status_obj.get("message", "")), MAX_STATUS_MESSAGE_BYTES),
         )
-    return trace_v2.types.Span(**span_kwargs)
+    return Span(**span_kwargs)
+
+
+def _build_otlp_protobuf_request(
+    spans: List[Dict[str, Any]],
+    resource_attributes: Dict[str, Any],
+    scope_name: str = "ces-tracer",
+) -> ExportTraceServiceRequest:
+    """Builds an OTLP ExportTraceServiceRequest protobuf from normalized span dicts."""
+    res_attrs = [
+        _to_otlp_key_value(k, v)
+        for k, v in resource_attributes.items()
+        if v is not None and v != ""
+    ]
+    pb_spans = [_to_otlp_protobuf_span(s) for s in spans]
+    return ExportTraceServiceRequest(
+        resource_spans=[
+            ResourceSpans(
+                resource=Resource(attributes=res_attrs),
+                scope_spans=[
+                    ScopeSpans(
+                        scope=InstrumentationScope(name=scope_name),
+                        spans=pb_spans,
+                    )
+                ],
+            )
+        ]
+    )
 
 
 class TransientLookupError(Exception):
@@ -518,51 +644,100 @@ def trace_exists(
     )
 
 
-def write_trace_spans(project_id: str, spans: List[Dict[str, Any]]) -> bool:
-    """Writes a batch of spans to Google Cloud Trace v2."""
-    # NOTE (OpenTelemetry / OTLP export): this function is the single export seam.
-    # Everything upstream (convert_to_trace_spans in transform.py) produces backend-agnostic
-    # span dicts; only this function and _to_protobuf_span() are Cloud Trace specific.
-    # To push traces to an external OpenTelemetry endpoint, add an OTLP exporter here
-    # (e.g. an OTLP/HTTP POST of an ExportTraceServiceRequest to {endpoint}/v1/traces,
-    # or an OpenTelemetry Collector that fans out to multiple backends), either alongside
-    # or instead of BatchWriteSpans.
-    #
-    # Span dict fields and their OTLP mapping:
-    #   name            "projects/{p}/traces/{trace_id}/spans/{span_id}" -> traceId (32 hex)
-    #                   can be parsed from here, or recomputed as hash_to_trace_id(session_id)
-    #   span_id         16 hex chars                                      -> spanId
-    #   parent_span_id  16 hex chars, "" for the root span                -> parentSpanId
-    #   display_name    str                                               -> name
-    #   start_time      datetime (UTC)                                    -> startTimeUnixNano
-    #   end_time        datetime (UTC)                                    -> endTimeUnixNano
-    #   attributes      Dict[str, str | int | bool]                       -> attributes (KeyValue)
-    #   status          optional {"code": int, "message": str}            -> status (Status)
-    # IDs are deterministic and W3C Trace Context compatible, so no translation is needed.
-    #
-    # Considerations for an OTLP exporter:
-    #   * Truncation to Cloud Trace limits (MAX_DISPLAY_NAME_BYTES / MAX_ATTRIBUTE_STRING_BYTES)
-    #     happens in _to_protobuf_span() only; an OTLP exporter can send untruncated values.
-    #   * Set resource attributes (e.g. service.name) and span kind/status as needed.
-    #   * Endpoint, auth headers (e.g. from Secret Manager) and network egress must be
-    #     configured on the Cloud Run service via the ces_tracer module.
-    #   * The idempotency guard (trace_exists) reads Cloud Trace only; OTLP backends may
-    #     store duplicate spans on Pub/Sub redeliveries.
-    #   * handle_event() acknowledges google.api_core InvalidArgument/BadRequest as
-    #     non-retryable and returns 500 for other exceptions; an OTLP exporter should raise
-    #     equivalent errors (4xx permanent vs 429/5xx retryable) to keep retry semantics.
-    trace_client = get_trace_client()
-    if trace_client is None:
-        logger.error("Cloud Trace client is not initialized.")
-        return False
+def _log_otlp_partial_success(resp: Any, protocol: str, endpoint: str) -> None:
+    """Logs a warning if an HTTP 2xx OTLP response reports rejected spans."""
+    content = getattr(resp, "content", b"")
+    if not content:
+        return
+    try:
+        if protocol == "http/json":
+            body = resp.json()
+            partial = body.get("partialSuccess") if isinstance(body, dict) else None
+            if isinstance(partial, dict) and (partial.get("rejectedSpans") or partial.get("errorMessage")):
+                logger.warning(
+                    f"OTLP endpoint {endpoint} reported partialSuccess: {partial}"
+                )
+        else:
+            pb_resp = ExportTraceServiceResponse()
+            pb_resp.ParseFromString(content)
+            if pb_resp.HasField("partial_success"):
+                rejected = pb_resp.partial_success.rejected_spans
+                err_msg = pb_resp.partial_success.error_message
+                if rejected or err_msg:
+                    logger.warning(
+                        f"OTLP endpoint {endpoint} reported partial_success: "
+                        f"rejected_spans={rejected}, error_message={err_msg!r}"
+                    )
+    except Exception:
+        # Ignore unparseable/empty 2xx response bodies (common across OTLP collectors).
+        pass
 
-    pb_spans = [_to_protobuf_span(s) for s in spans]
-    request_pb = trace_v2.types.BatchWriteSpansRequest(
-        name=f"projects/{project_id}",
-        spans=pb_spans,
-    )
-    trace_client.batch_write_spans(request=request_pb)
-    return True
+
+def write_trace_spans(project_id: str, spans: List[Dict[str, Any]]) -> bool:
+    """Exports a batch of spans over OTLP/HTTP (protobuf or JSON).
+
+    Defaults to Google Cloud Telemetry API (https://telemetry.googleapis.com/v1/traces)
+    authenticated with Google ADC. When OTEL_EXPORTER_OTLP_TRACES_ENDPOINT or
+    OTEL_EXPORTER_OTLP_ENDPOINT targets a custom collector (e.g., an unauthenticated
+    OTel Collector inside a customer VPC), sends spans over a plain HTTP session without
+    attaching Google credentials, honoring OTEL_EXPORTER_OTLP_INSECURE for self-signed TLS.
+    """
+    endpoint = resolve_otlp_traces_endpoint()
+    protocol = OTEL_EXPORTER_OTLP_PROTOCOL
+    if protocol not in ("http/protobuf", "http/json"):
+        raise OtlpPermanentError(
+            f"Unsupported OTEL_EXPORTER_OTLP_PROTOCOL '{protocol}'; expected 'http/protobuf' or 'http/json'."
+        )
+
+    is_gcp = is_gcp_telemetry_endpoint(endpoint)
+    resource_attributes: Dict[str, Any] = {"service.name": OTEL_SERVICE_NAME}
+    if project_id:
+        resource_attributes["gcp.project_id"] = project_id
+
+    if protocol == "http/json":
+        payload_dict = build_otlp_export_trace_request_json(
+            spans, resource_attributes=resource_attributes
+        )
+        body_bytes = json.dumps(payload_dict, separators=(",", ":")).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+    else:
+        request_pb = _build_otlp_protobuf_request(
+            spans, resource_attributes=resource_attributes
+        )
+        body_bytes = request_pb.SerializeToString()
+        headers = {"Content-Type": "application/x-protobuf"}
+
+    if is_gcp:
+        http_session, _ = get_authorized_session()
+        if http_session is None:
+            logger.error("Google Cloud credentials unavailable for Telemetry API OTLP export.")
+            return False
+        verify = True
+    else:
+        http_session = get_otlp_session()
+        verify = not OTEL_EXPORTER_OTLP_INSECURE
+
+    try:
+        resp = http_session.post(
+            endpoint,
+            data=body_bytes,
+            headers=headers,
+            timeout=30,
+            verify=verify,
+        )
+    except Exception as e:
+        raise OtlpRetryableError(f"Network error sending OTLP traces to {endpoint}: {e}") from e
+
+    status_code = getattr(resp, "status_code", 0)
+    if 200 <= status_code < 300:
+        _log_otlp_partial_success(resp, protocol, endpoint)
+        return True
+
+    resp_text = truncate_str(str(getattr(resp, "text", "") or ""), 512)
+    msg = f"OTLP endpoint {endpoint} returned HTTP {status_code}: {resp_text}"
+    if status_code in (400, 413, 422):
+        raise OtlpPermanentError(msg)
+    raise OtlpRetryableError(msg)
 
 
 @app.route("/", methods=["POST"])
@@ -639,7 +814,13 @@ def handle_event():
     )
 
     trace_id = hash_to_trace_id(session_id)
-    if SKIP_IF_TRACE_EXISTS and not force and trace_exists(session, trace_project_id, trace_id, session_id):
+    otlp_endpoint = resolve_otlp_traces_endpoint()
+    if (
+        SKIP_IF_TRACE_EXISTS
+        and not force
+        and is_gcp_telemetry_endpoint(otlp_endpoint)
+        and trace_exists(session, trace_project_id, trace_id, session_id)
+    ):
         logger.info(
             f"Skipping session {session_id}: trace {trace_id} already exists in project {trace_project_id}."
         )
@@ -695,25 +876,27 @@ def handle_event():
     )
 
     logger.info(
-        f"Writing {len(spans)} spans for session {session_id} (trace_id={trace_id}) to project {trace_project_id}..."
+        f"Exporting {len(spans)} OTLP spans for session {session_id} (trace_id={trace_id}) "
+        f"to {otlp_endpoint} (project={trace_project_id})..."
     )
 
     try:
-        # Export seam: see write_trace_spans() for where an OpenTelemetry (OTLP) exporter goes.
         ok = write_trace_spans(trace_project_id, spans)
         if not ok:
-            return "Failed to initialize Cloud Trace client", 500
-    except (InvalidArgument, BadRequest) as e:
-        # A 400 from Cloud Trace is permanent for this payload; returning 5xx would make
-        # Pub/Sub redeliver the same event until message retention expires.
+            return "Failed to initialize OTLP exporter", 500
+    except OtlpPermanentError as e:
+        # A 400/413/422 from the OTLP endpoint is permanent for this payload; returning 5xx
+        # would make Pub/Sub redeliver the same event until message retention expires.
         logger.error(
-            f"Non-retryable 400 Bad Request writing spans to Cloud Trace project {trace_project_id} "
-            f"for session {session_id}: {e}. Acknowledging message to prevent infinite retry loop."
+            f"Non-retryable OTLP export error for session {session_id} (endpoint={otlp_endpoint}): "
+            f"{e}. Acknowledging message to prevent infinite retry loop."
         )
-        return f"Non-retryable error writing to Cloud Trace API: {e}", 200
+        return f"Non-retryable error exporting traces via OTLP: {e}", 200
     except Exception as e:
-        logger.error(f"Failed to write spans to Cloud Trace for session {session_id}: {e}")
-        return f"Failed writing to Cloud Trace API: {e}", 500
+        logger.error(
+            f"Failed exporting OTLP spans for session {session_id} to {otlp_endpoint}: {e}"
+        )
+        return f"Failed exporting traces via OTLP: {e}", 500
 
     logger.info(
         f"Successfully ingested trace {trace_id} ({len(spans)} spans) for conversation {session_id}."

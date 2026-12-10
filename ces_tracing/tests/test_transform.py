@@ -25,11 +25,17 @@ if src_dir not in sys.path:
     sys.path.insert(0, src_dir)
 
 from transform import (
+    MAX_ATTRIBUTE_STRING_BYTES,
+    OTLP_SPAN_KIND_INTERNAL,
+    OTLP_STATUS_CODE_ERROR,
+    build_otlp_export_trace_request_json,
+    convert_attribute_value,
     convert_to_trace_spans,
+    datetime_to_unix_nano,
     extract_ces_span_status,
     extract_complete_conversation_event,
     format_ces_display_name,
-    format_span_for_cloud_trace_json,
+    format_span_for_otlp_json,
     get_span_id,
     get_user_utterance,
     hash_to_span_id,
@@ -392,14 +398,16 @@ class TestCESTransform(unittest.TestCase):
         self.assertEqual(tool_span["parent_span_id"], turn_span_id)
         self.assertEqual(tool_span["display_name"], "Tool (fetch_weather)")
 
-        # Verify JSON formatting helper
-        json_span = format_span_for_cloud_trace_json(turn_span)
+        # Verify OTLP/JSON formatting helper
+        json_span = format_span_for_otlp_json(turn_span)
+        self.assertEqual(json_span["traceId"], hash_to_trace_id(session_id))
         self.assertEqual(json_span["spanId"], turn_span_id)
         self.assertEqual(json_span["parentSpanId"], bidi_span_id)
-        self.assertEqual(
-            json_span["attributes"]["attributeMap"]["turn_completed"],
-            {"boolValue": True},
-        )
+        self.assertEqual(json_span["name"], "Turn 1: Check weather in Berlin")
+        self.assertEqual(json_span["kind"], OTLP_SPAN_KIND_INTERNAL)
+        attr_by_key = {a["key"]: a["value"] for a in json_span["attributes"]}
+        self.assertEqual(attr_by_key["turn_completed"], {"boolValue": True})
+        self.assertEqual(attr_by_key["turn_number"], {"intValue": "1"})
 
     def test_redact_pii_masks_utterance_and_sensitive_attributes(self):
         session_id = "conv-pii-test"
@@ -968,18 +976,68 @@ class TestCESTransform(unittest.TestCase):
 
         tool_span = by_id[hash_to_span_id(tcid)]
         self.assertEqual(tool_span["status"], {"code": 7, "message": err_msg})
-        tool_json = format_span_for_cloud_trace_json(tool_span)
-        self.assertEqual(tool_json["status"], {"code": 7, "message": err_msg})
+        tool_json = format_span_for_otlp_json(tool_span)
+        self.assertEqual(tool_json["status"], {"code": OTLP_STATUS_CODE_ERROR, "message": err_msg})
 
         op_span = by_id[hash_to_span_id("op-bidi-err")]
         self.assertEqual(op_span["status"], {"code": 9, "message": "Session has already ended."})
 
         ok_span = by_id[hash_to_span_id("single-ok")]
         self.assertNotIn("status", ok_span)
-        self.assertNotIn("status", format_span_for_cloud_trace_json(ok_span))
+        self.assertNotIn("status", format_span_for_otlp_json(ok_span))
 
         err_event_span = by_id[hash_to_span_id("single-err")]
         self.assertEqual(err_event_span["status"], {"code": 7, "message": "Permission denied"})
+
+    def test_otlp_json_export_preserves_nanos_floats_and_long_attributes(self):
+        from datetime import datetime, timezone
+
+        t0 = datetime(2026, 12, 10, 9, 54, 12, 944396, tzinfo=timezone.utc)
+        t1 = datetime(2026, 12, 10, 9, 54, 13, 123456, tzinfo=timezone.utc)
+        # Exact integer nanosecond math avoids float64 rounding errors for 2026 timestamps
+        self.assertEqual(datetime_to_unix_nano(t0), 1796896452944396000)
+        self.assertEqual(datetime_to_unix_nano(t1), 1796896453123456000)
+
+        # Native float survives convert_attribute_value -> doubleValue in OTLP/JSON
+        self.assertEqual(convert_attribute_value(0.401), 0.401)
+        # Long attribute (>256 bytes, under 16 KiB OTLP cap) is NOT truncated
+        long_err = "VPC-SC blocked: " + ("x" * 400)
+        self.assertEqual(convert_attribute_value(long_err), long_err)
+        self.assertGreater(MAX_ATTRIBUTE_STRING_BYTES, 4096)
+
+        span = {
+            "trace_id": "a" * 32,
+            "span_id": "b" * 16,
+            "parent_span_id": "",
+            "display_name": "Conversation: sess-1",
+            "start_time": t0,
+            "end_time": t1,
+            "attributes": {"score": 0.95, "count": 3, "ok": True, "detail": long_err},
+        }
+        req = build_otlp_export_trace_request_json(
+            [span],
+            resource_attributes={"service.name": "ces-tracer", "gcp.project_id": "my-proj"},
+        )
+        rs = req["resourceSpans"][0]
+        res_map = {a["key"]: a["value"] for a in rs["resource"]["attributes"]}
+        self.assertEqual(
+            res_map,
+            {
+                "service.name": {"stringValue": "ces-tracer"},
+                "gcp.project_id": {"stringValue": "my-proj"},
+            },
+        )
+        otlp_span = rs["scopeSpans"][0]["spans"][0]
+        self.assertEqual(otlp_span["traceId"], "a" * 32)
+        self.assertEqual(otlp_span["spanId"], "b" * 16)
+        self.assertNotIn("parentSpanId", otlp_span)
+        self.assertEqual(otlp_span["startTimeUnixNano"], "1796896452944396000")
+        self.assertEqual(otlp_span["endTimeUnixNano"], "1796896453123456000")
+        attrs = {a["key"]: a["value"] for a in otlp_span["attributes"]}
+        self.assertEqual(attrs["score"], {"doubleValue": 0.95})
+        self.assertEqual(attrs["count"], {"intValue": "3"})
+        self.assertEqual(attrs["ok"], {"boolValue": True})
+        self.assertEqual(attrs["detail"], {"stringValue": long_err})
 
 
 if __name__ == "__main__":

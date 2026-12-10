@@ -42,8 +42,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(TESTS_DIR, "..", "src")))
 
 from transform import (  # noqa: E402
     CONVERSATION_RESOURCE_RE,
+    build_otlp_export_trace_request_json,
     convert_to_trace_spans,
-    format_span_for_cloud_trace_json,
 )
 
 # Project the expected trace is written to (the 'project_id' argument of convert_to_trace_spans).
@@ -181,8 +181,8 @@ def _is_ip(value: str) -> bool:
         return False
 
 
-def build_expected_trace(conv: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Runs the tracer transform on a conversation, exactly as test_fixtures.py does."""
+def build_expected_trace(conv: Dict[str, Any]) -> Dict[str, Any]:
+    """Runs the tracer transform on a conversation, returning an OTLP/JSON ExportTraceServiceRequest."""
     spans = convert_to_trace_spans(
         conv=conv,
         log_entries=[],
@@ -192,7 +192,13 @@ def build_expected_trace(conv: Dict[str, Any]) -> List[Dict[str, Any]]:
         session_id=session_id_of(conv),
         redact_pii=True,
     )
-    return [format_span_for_cloud_trace_json(s) for s in spans]
+    return build_otlp_export_trace_request_json(
+        spans,
+        resource_attributes={
+            "service.name": "ces-tracer",
+            "gcp.project_id": TRACE_PROJECT_ID,
+        },
+    )
 
 
 def _write_json(path: str, data: Any) -> None:
@@ -220,7 +226,8 @@ def main() -> None:
 
     expected = build_expected_trace(conv)
     _write_json(paths["expected"], expected)
-    print(f"wrote {paths['expected']} ({len(expected)} spans)")
+    span_count = len(expected["resourceSpans"][0]["scopeSpans"][0]["spans"])
+    print(f"wrote {paths['expected']} ({span_count} spans)")
 
 
 if __name__ == "__main__":

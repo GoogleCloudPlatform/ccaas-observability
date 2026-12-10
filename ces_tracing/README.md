@@ -8,7 +8,7 @@ This folder contains the source code, build scripts, and unit test suites for th
    * Dialogflow Cloud Audit Logs (`cloudaudit.googleapis.com%2Fdata_access`), grouping streaming operations (`BidiStreamingAnalyzeContent`) into operation spans and point events (`CreateConversation`, `CompleteConversation`) into short spans.
    * Dialogflow Telephony incoming call events (`dialogflow.googleapis.com%2Fincoming_call`, such as `connectCall` and `disconnectCall`).
    * CXAS response logs (`ces.googleapis.com%2Fresponses`) to enrich turn spans with `turn_completed` status and supervisor issue detections (`supervisor.has_issue`, `supervisor.detection[i].issue_type`, `supervisor.detection[i].details`).
-4. Exports the reconstructed hierarchical trace to **Google Cloud Trace** (`cloudtrace.googleapis.com` v2 `BatchWriteSpans`).
+4. Exports the reconstructed hierarchical trace over **OTLP/HTTP** (`ExportTraceServiceRequest`, `http/protobuf` by default or `http/json`), targeting **Google Cloud Telemetry API** (`https://telemetry.googleapis.com/v1/traces`) by default or any custom OTLP collector configured via `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT` (with optional `OTEL_EXPORTER_OTLP_INSECURE=true` to bypass TLS verification for internal self-signed collectors).
 
 ---
 

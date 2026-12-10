@@ -173,6 +173,18 @@ variable "ces_tracer" {
       subnet    = optional(string)
       tags      = optional(list(string))
     }))
+
+    # Optional custom OTLP/HTTP endpoint URL (defaults to https://telemetry.googleapis.com/v1/traces).
+    otlp_endpoint = optional(string)
+
+    # OTLP/HTTP serialization protocol ('http/protobuf' or 'http/json').
+    otlp_protocol = optional(string, "http/protobuf")
+
+    # Skip TLS certificate verification for custom HTTPS OTLP endpoints (e.g., internal VPC collectors with self-signed certs).
+    otlp_insecure = optional(bool, false)
+
+    # Optional OpenTelemetry service.name resource attribute (defaults to service_name).
+    otlp_service_name = optional(string)
   })
   default     = {}
   description = "Configuration settings for the CXAS Tracer service."

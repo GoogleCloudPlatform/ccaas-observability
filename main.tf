@@ -97,4 +97,8 @@ module "ces_tracer" {
   service_name            = var.ces_tracer.service_name
   ingress                 = var.ces_tracer.ingress
   vpc_access              = var.ces_tracer.vpc_access
+  otlp_endpoint           = var.ces_tracer.otlp_endpoint
+  otlp_protocol           = var.ces_tracer.otlp_protocol
+  otlp_insecure           = var.ces_tracer.otlp_insecure
+  otlp_service_name       = var.ces_tracer.otlp_service_name
 }

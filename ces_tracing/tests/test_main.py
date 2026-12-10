@@ -81,70 +81,75 @@ def _install_fallback_stubs_if_needed():
         sys.modules["google.auth.transport.requests"] = requests_mod
 
     try:
-        import google.api_core.exceptions  # noqa: F401
+        import requests  # noqa: F401
     except ImportError:
-        google_mod = sys.modules.setdefault("google", types.ModuleType("google"))
-        api_core_mod = sys.modules.setdefault("google.api_core", types.ModuleType("google.api_core"))
-        exc_mod = types.ModuleType("google.api_core.exceptions")
-
-        class GoogleAPICallError(Exception):
-            pass
-
-        class BadRequest(GoogleAPICallError):
-            pass
-
-        class InvalidArgument(BadRequest):
-            pass
-
-        class TooManyRequests(GoogleAPICallError):
-            pass
-
-        exc_mod.GoogleAPICallError = GoogleAPICallError
-        exc_mod.BadRequest = BadRequest
-        exc_mod.InvalidArgument = InvalidArgument
-        exc_mod.TooManyRequests = TooManyRequests
-        api_core_mod.exceptions = exc_mod
-        google_mod.api_core = api_core_mod
-        sys.modules["google.api_core.exceptions"] = exc_mod
+        req_mod = types.ModuleType("requests")
+        req_mod.Session = MagicMock
+        sys.modules["requests"] = req_mod
 
     try:
-        from google.cloud import trace_v2  # noqa: F401
+        from opentelemetry.proto.collector.trace.v1 import trace_service_pb2  # noqa: F401
     except ImportError:
-        google_mod = sys.modules.setdefault("google", types.ModuleType("google"))
-        cloud_mod = sys.modules.setdefault("google.cloud", types.ModuleType("google.cloud"))
-        trace_v2_mod = types.ModuleType("google.cloud.trace_v2")
-        trace_v2_mod.TraceServiceClient = MagicMock()
-        trace_v2_mod.types = MagicMock()
-        cloud_mod.trace_v2 = trace_v2_mod
-        google_mod.cloud = cloud_mod
-        sys.modules["google.cloud.trace_v2"] = trace_v2_mod
+        class _DummyProto:
+            STATUS_CODE_UNSET = 0
+            STATUS_CODE_OK = 1
+            STATUS_CODE_ERROR = 2
+            SPAN_KIND_INTERNAL = 1
 
-    try:
-        from google.protobuf import timestamp_pb2  # noqa: F401
-    except ImportError:
-        google_mod = sys.modules.setdefault("google", types.ModuleType("google"))
-        pb_mod = sys.modules.setdefault("google.protobuf", types.ModuleType("google.protobuf"))
-        ts_mod = types.ModuleType("google.protobuf.timestamp_pb2")
-        ts_mod.Timestamp = MagicMock()
-        pb_mod.timestamp_pb2 = ts_mod
-        google_mod.protobuf = pb_mod
-        sys.modules["google.protobuf.timestamp_pb2"] = ts_mod
+            def __init__(self, **kwargs):
+                self._fields = dict(kwargs)
+                for k, v in kwargs.items():
+                    setattr(self, k, v)
 
-    try:
-        from google.rpc import status_pb2  # noqa: F401
-    except ImportError:
-        google_mod = sys.modules.setdefault("google", types.ModuleType("google"))
-        rpc_mod = sys.modules.setdefault("google.rpc", types.ModuleType("google.rpc"))
-        status_mod = types.ModuleType("google.rpc.status_pb2")
-        status_mod.Status = MagicMock()
-        rpc_mod.status_pb2 = status_mod
-        google_mod.rpc = rpc_mod
-        sys.modules["google.rpc.status_pb2"] = status_mod
+            def SerializeToString(self):
+                return b"mock-otlp-protobuf"
+
+            def ParseFromString(self, data):
+                return len(data)
+
+            def HasField(self, name):
+                return name in self._fields
+
+        for mod_name in (
+            "opentelemetry",
+            "opentelemetry.proto",
+            "opentelemetry.proto.collector",
+            "opentelemetry.proto.collector.trace",
+            "opentelemetry.proto.collector.trace.v1",
+            "opentelemetry.proto.collector.trace.v1.trace_service_pb2",
+            "opentelemetry.proto.common",
+            "opentelemetry.proto.common.v1",
+            "opentelemetry.proto.common.v1.common_pb2",
+            "opentelemetry.proto.resource",
+            "opentelemetry.proto.resource.v1",
+            "opentelemetry.proto.resource.v1.resource_pb2",
+            "opentelemetry.proto.trace",
+            "opentelemetry.proto.trace.v1",
+            "opentelemetry.proto.trace.v1.trace_pb2",
+        ):
+            sys.modules.setdefault(mod_name, types.ModuleType(mod_name))
+
+        ts_mod = sys.modules["opentelemetry.proto.collector.trace.v1.trace_service_pb2"]
+        ts_mod.ExportTraceServiceRequest = _DummyProto
+        ts_mod.ExportTraceServiceResponse = _DummyProto
+
+        common_mod = sys.modules["opentelemetry.proto.common.v1.common_pb2"]
+        common_mod.AnyValue = _DummyProto
+        common_mod.InstrumentationScope = _DummyProto
+        common_mod.KeyValue = _DummyProto
+
+        res_mod = sys.modules["opentelemetry.proto.resource.v1.resource_pb2"]
+        res_mod.Resource = _DummyProto
+
+        trace_mod = sys.modules["opentelemetry.proto.trace.v1.trace_pb2"]
+        trace_mod.ResourceSpans = _DummyProto
+        trace_mod.ScopeSpans = _DummyProto
+        trace_mod.Span = _DummyProto
+        trace_mod.Status = _DummyProto
 
 
 _install_fallback_stubs_if_needed()
 import main  # noqa: E402
-from google.api_core.exceptions import InvalidArgument, TooManyRequests  # noqa: E402
 
 
 class TestCESTracerMain(unittest.TestCase):
@@ -491,19 +496,19 @@ class TestTraceWriteErrorHandling(unittest.TestCase):
             return body, status
 
     def test_invalid_argument_400_is_acknowledged(self):
-        body, status = self._run_with_write_error(InvalidArgument("400 Invalid project id in name!"))
+        body, status = self._run_with_write_error(main.OtlpPermanentError("HTTP 400 Bad Request"))
         self.assertEqual(status, 200)
-        self.assertIn("Non-retryable error writing to Cloud Trace API", body)
+        self.assertIn("Non-retryable error exporting traces via OTLP", body)
 
     def test_retryable_429_returns_500(self):
-        body, status = self._run_with_write_error(TooManyRequests("429 Quota exceeded"))
+        body, status = self._run_with_write_error(main.OtlpRetryableError("HTTP 429 Quota exceeded"))
         self.assertEqual(status, 500)
-        self.assertIn("Failed writing to Cloud Trace API", body)
+        self.assertIn("Failed exporting traces via OTLP", body)
 
     def test_unexpected_exception_returns_500(self):
         body, status = self._run_with_write_error(RuntimeError("connection reset"))
         self.assertEqual(status, 500)
-        self.assertIn("Failed writing to Cloud Trace API", body)
+        self.assertIn("Failed exporting traces via OTLP", body)
 
 
 class TestProjectNumberNormalization(unittest.TestCase):
@@ -609,34 +614,162 @@ class TestProjectNumberNormalization(unittest.TestCase):
         mock_write.assert_not_called()
 
 
-class TestProtobufSpanStatus(unittest.TestCase):
-    def test_to_protobuf_span_attaches_status_only_when_present(self):
+class TestOtlpExport(unittest.TestCase):
+    """Tests for OTLP/HTTP endpoint resolution, serialization, auth routing, TLS, and errors."""
+
+    def setUp(self):
+        main._profile_cache.clear()
+
+    _invoke_endpoint = TestCESTracerMain._invoke_endpoint
+    _audit_event = staticmethod(TestIdempotencyGuard._audit_event)
+    _conv = staticmethod(TestIdempotencyGuard._conv)
+
+    @staticmethod
+    def _sample_span(status=None):
         from datetime import datetime, timezone
 
         t0 = datetime(2026, 12, 9, 16, 6, 57, tzinfo=timezone.utc)
         t1 = datetime(2026, 12, 9, 16, 6, 58, tzinfo=timezone.utc)
-        base = {
+        span = {
             "name": "projects/p/traces/00000000000000000000000000000001/spans/0000000000000001",
+            "trace_id": "00000000000000000000000000000001",
             "span_id": "0000000000000001",
             "parent_span_id": "",
-            "display_name": "Tool (fetch_customer_profile)",
+            "display_name": "OpenApiTool (fetch_customer_profile)",
             "start_time": t0,
             "end_time": t1,
-            "attributes": {"type": "OpenApiTool"},
+            "attributes": {"type": "OpenApiTool", "latency_s": 1.25},
         }
+        if status is not None:
+            span["status"] = status
+        return span
 
-        with patch.object(main.trace_v2.types, "Span") as mock_span_cls, \
-                patch.object(main.status_pb2, "Status", side_effect=lambda **kw: kw) as mock_status_cls:
-            main._to_protobuf_span(base)
-            self.assertNotIn("status", mock_span_cls.call_args.kwargs)
-            mock_status_cls.assert_not_called()
+    def test_resolve_otlp_traces_endpoint_precedence(self):
+        self.assertEqual(
+            main.resolve_otlp_traces_endpoint(traces_endpoint="", base_endpoint=""),
+            "https://telemetry.googleapis.com/v1/traces",
+        )
+        self.assertEqual(
+            main.resolve_otlp_traces_endpoint(traces_endpoint="", base_endpoint="http://10.0.0.5:4318"),
+            "http://10.0.0.5:4318/v1/traces",
+        )
+        self.assertEqual(
+            main.resolve_otlp_traces_endpoint(traces_endpoint="", base_endpoint="https://otel.internal:4318/v1/traces/"),
+            "https://otel.internal:4318/v1/traces",
+        )
+        # Signal-specific endpoint is used verbatim and takes precedence over base endpoint
+        self.assertEqual(
+            main.resolve_otlp_traces_endpoint(
+                traces_endpoint="https://collector.internal/custom/traces",
+                base_endpoint="http://10.0.0.5:4318",
+            ),
+            "https://collector.internal/custom/traces",
+        )
 
-            err_span = dict(base, status={"code": 7, "message": "blocked by VPC-SC"})
-            main._to_protobuf_span(err_span)
-            self.assertEqual(
-                mock_span_cls.call_args.kwargs["status"],
-                {"code": 7, "message": "blocked by VPC-SC"},
+    def test_is_gcp_telemetry_endpoint(self):
+        self.assertTrue(main.is_gcp_telemetry_endpoint("https://telemetry.googleapis.com/v1/traces"))
+        self.assertTrue(main.is_gcp_telemetry_endpoint("https://europe-west1-telemetry.googleapis.com/v1/traces"))
+        self.assertFalse(main.is_gcp_telemetry_endpoint("http://10.0.0.5:4318/v1/traces"))
+        self.assertFalse(main.is_gcp_telemetry_endpoint("https://telemetry.googleapis.com.evil.com/v1/traces"))
+
+    def test_to_otlp_protobuf_span_maps_ids_status_and_attributes(self):
+        with patch.object(main, "Span", side_effect=lambda **kw: kw), \
+                patch.object(main, "Status", side_effect=lambda **kw: kw) as mock_status_cls:
+            mock_status_cls.STATUS_CODE_ERROR = 2
+
+            ok_kw = main._to_otlp_protobuf_span(self._sample_span())
+            self.assertEqual(ok_kw["trace_id"], bytes.fromhex("00000000000000000000000000000001"))
+            self.assertEqual(ok_kw["span_id"], bytes.fromhex("0000000000000001"))
+            self.assertNotIn("parent_span_id", ok_kw)
+            self.assertNotIn("status", ok_kw)
+
+            err_kw = main._to_otlp_protobuf_span(
+                self._sample_span(status={"code": 7, "message": "blocked by VPC-SC"})
             )
+            self.assertEqual(err_kw["status"], {"code": 2, "message": "blocked by VPC-SC"})
+
+    def test_write_trace_spans_uses_adc_and_strict_tls_for_gcp_telemetry(self):
+        mock_auth_session = MagicMock()
+        resp = MagicMock(status_code=200, content=b"", text="")
+        mock_auth_session.post.return_value = resp
+        mock_plain_session = MagicMock()
+
+        with patch.object(main, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", ""), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf"), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_INSECURE", True), \
+                patch("main.get_authorized_session", return_value=(mock_auth_session, "p")), \
+                patch("main.get_otlp_session", return_value=mock_plain_session):
+            self.assertTrue(main.write_trace_spans("my-proj", [self._sample_span()]))
+
+        mock_plain_session.post.assert_not_called()
+        mock_auth_session.post.assert_called_once()
+        call_args = mock_auth_session.post.call_args
+        self.assertEqual(call_args[0][0], "https://telemetry.googleapis.com/v1/traces")
+        self.assertEqual(call_args.kwargs["headers"]["Content-Type"], "application/x-protobuf")
+        # Insecure flag MUST be ignored for Google Cloud Telemetry API
+        self.assertTrue(call_args.kwargs["verify"])
+
+    def test_write_trace_spans_custom_vpc_collector_sends_no_gcp_auth_and_honors_insecure(self):
+        mock_auth_session = MagicMock()
+        mock_plain_session = MagicMock()
+        resp = MagicMock(status_code=200, content=b"{}", text="{}")
+        resp.json.return_value = {}
+        mock_plain_session.post.return_value = resp
+
+        with patch.object(main, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", "https://otel-collector.internal:4318"), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_PROTOCOL", "http/json"), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_INSECURE", True), \
+                patch("main.get_authorized_session", return_value=(mock_auth_session, "p")), \
+                patch("main.get_otlp_session", return_value=mock_plain_session):
+            self.assertTrue(main.write_trace_spans("my-proj", [self._sample_span()]))
+
+        mock_auth_session.post.assert_not_called()
+        mock_plain_session.post.assert_called_once()
+        call_args = mock_plain_session.post.call_args
+        self.assertEqual(call_args[0][0], "https://otel-collector.internal:4318/v1/traces")
+        self.assertEqual(call_args.kwargs["headers"], {"Content-Type": "application/json"})
+        self.assertFalse(call_args.kwargs["verify"])
+        sent_payload = json.loads(call_args.kwargs["data"].decode("utf-8"))
+        self.assertEqual(
+            sent_payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["name"],
+            "OpenApiTool (fetch_customer_profile)",
+        )
+
+    def test_write_trace_spans_classifies_permanent_vs_retryable_http_errors(self):
+        mock_plain_session = MagicMock()
+        with patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://10.0.0.5:4318"), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_PROTOCOL", "http/json"), \
+                patch("main.get_otlp_session", return_value=mock_plain_session):
+            for permanent_code in (400, 413, 422):
+                mock_plain_session.post.return_value = MagicMock(status_code=permanent_code, text="bad payload")
+                with self.assertRaises(main.OtlpPermanentError):
+                    main.write_trace_spans("my-proj", [self._sample_span()])
+
+            for retryable_code in (401, 429, 500, 503):
+                mock_plain_session.post.return_value = MagicMock(status_code=retryable_code, text="try later")
+                with self.assertRaises(main.OtlpRetryableError):
+                    main.write_trace_spans("my-proj", [self._sample_span()])
+
+            mock_plain_session.post.side_effect = RuntimeError("TLS handshake failed")
+            with self.assertRaises(main.OtlpRetryableError):
+                main.write_trace_spans("my-proj", [self._sample_span()])
+
+    def test_custom_otlp_endpoint_skips_cloud_trace_idempotency_guard(self):
+        with patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://10.0.0.5:4318"), \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_dialogflow_logs", return_value=[]), \
+                patch("main.trace_exists") as mock_exists, \
+                patch("main.fetch_ces_conversation", return_value=self._conv()), \
+                patch("main.fetch_incoming_call_logs", return_value=[]), \
+                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = self._invoke_endpoint(self._audit_event("sess-custom-otlp"))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        mock_exists.assert_not_called()
+        mock_write.assert_called_once()
 
 
 if __name__ == "__main__":
