@@ -50,6 +50,15 @@ PII_ATTRIBUTE_KEYS = {
 # 'name' key inside a tool's args or response (e.g. the user's name) is still redacted.
 SPAN_IDENTITY_ATTRIBUTE_KEYS = {"name"}
 
+# CES span name -> non-PII attribute appended in parentheses to Cloud Trace display names
+# (e.g. "Callback (BeforeModel)", "Tool (fetch_customer_profile)", "LLM (root_agent)").
+CES_DISPLAY_NAME_DETAIL_KEYS = {
+    "Callback": "stage",
+    "Tool": "name",
+    "Async Tool": "name",
+    "LLM": "agent",
+}
+
 CONVERSATION_RESOURCE_RE = re.compile(
     r"^projects/(?P<project_id>[^/]+)(?:/locations/(?P<location>[^/]+))?/conversations/(?P<session_id>[^/]+)$"
 )
@@ -446,6 +455,23 @@ def truncate_display_name(value: str) -> str:
     return truncate_str(value, MAX_DISPLAY_NAME_BYTES)
 
 
+def format_ces_display_name(ces_span: Dict[str, Any]) -> str:
+    """Formats a CES span's Cloud Trace display name with an identifying qualifier when present.
+
+    Appends a non-PII attribute in parentheses for Callback (<stage>), Tool (<name>),
+    Async Tool (<name>), and LLM (<agent>). Span ID calculation still uses the raw
+    ces_span['name'], leaving span IDs and W3C traceparent correlation unchanged.
+    """
+    base_name = ces_span.get("name") or "CES Span"
+    detail_key = CES_DISPLAY_NAME_DETAIL_KEYS.get(base_name)
+    attrs = ces_span.get("attributes")
+    if detail_key and isinstance(attrs, dict):
+        detail = attrs.get(detail_key)
+        if isinstance(detail, str) and detail.strip():
+            return truncate_display_name(f"{base_name} ({detail.strip()})")
+    return truncate_display_name(base_name)
+
+
 def convert_attribute_value(
     val: Any, key: str = "", redact_pii: bool = False
 ) -> Optional[Any]:
@@ -536,7 +562,7 @@ def _convert_ces_span(
         "name": span_name,
         "span_id": span_id,
         "parent_span_id": parent_span_id,
-        "display_name": truncate_display_name(ces_span.get("name") or "CES Span"),
+        "display_name": format_ces_display_name(ces_span),
         "start_time": start_time,
         "end_time": end_time,
         "attributes": attr_map,
