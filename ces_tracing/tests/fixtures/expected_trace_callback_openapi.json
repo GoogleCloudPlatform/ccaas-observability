@@ -85,7 +85,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/f79fddf54bc42b8b",
     "spanId": "f79fddf54bc42b8b",
     "displayName": {
-      "value": "Async Tool (get_active_region_monitoring)"
+      "value": "Async PythonFunctionTool (get_active_region_monitoring)"
     },
     "startTime": "2026-11-18T13:10:55.341765Z",
     "endTime": "2026-11-18T13:10:55.341832Z",
@@ -129,7 +129,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/b5ea92e72e5ddec1",
     "spanId": "b5ea92e72e5ddec1",
     "displayName": {
-      "value": "Tool (greet_user)"
+      "value": "PythonFunctionTool (greet_user)"
     },
     "startTime": "2026-11-18T13:10:55.341789Z",
     "endTime": "2026-11-18T13:10:55.360191Z",
@@ -242,7 +242,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/4e66cf0c1ee632e6",
     "spanId": "4e66cf0c1ee632e6",
     "displayName": {
-      "value": "Async Tool (get_active_region_monitoring)"
+      "value": "Async PythonFunctionTool (get_active_region_monitoring)"
     },
     "startTime": "2026-11-18T13:10:55.341844Z",
     "endTime": "2026-11-18T13:10:55.905201Z",
@@ -503,7 +503,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/10ea06ee1685efaa",
     "spanId": "10ea06ee1685efaa",
     "displayName": {
-      "value": "Tool (transfer_to_agent)"
+      "value": "TransferToAgentTool (transfer_to_agent)"
     },
     "startTime": "2026-11-18T13:11:23.273000Z",
     "endTime": "2026-11-18T13:11:23.273000Z",
@@ -576,7 +576,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/2fe4f6b205198845",
     "spanId": "2fe4f6b205198845",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:11:23.300871Z",
     "endTime": "2026-11-18T13:11:27.039956Z",
@@ -691,7 +691,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/e99a6fc320330360",
     "spanId": "e99a6fc320330360",
     "displayName": {
-      "value": "Tool (get_weather_openapi)"
+      "value": "PythonFunctionTool (get_weather_openapi)"
     },
     "startTime": "2026-11-18T13:11:29.616180Z",
     "endTime": "2026-11-18T13:11:29.697046Z",
@@ -740,7 +740,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/d02de7f8d70af678",
     "spanId": "d02de7f8d70af678",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:11:29.633418Z",
     "endTime": "2026-11-18T13:11:29.689768Z",
@@ -911,7 +911,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/03331e7ed20e175e",
     "spanId": "03331e7ed20e175e",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:11:45.882097Z",
     "endTime": "2026-11-18T13:11:45.922398Z",
@@ -1060,7 +1060,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/b25003fa1bcda8f8",
     "spanId": "b25003fa1bcda8f8",
     "displayName": {
-      "value": "Tool (get_weather_openapi)"
+      "value": "PythonFunctionTool (get_weather_openapi)"
     },
     "startTime": "2026-11-18T13:11:48.560210Z",
     "endTime": "2026-11-18T13:11:48.633266Z",
@@ -1109,7 +1109,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/495f840261db7a4f",
     "spanId": "495f840261db7a4f",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:11:48.581553Z",
     "endTime": "2026-11-18T13:11:48.625941Z",
@@ -1157,7 +1157,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/c6f8ef779e04100f",
     "spanId": "c6f8ef779e04100f",
     "displayName": {
-      "value": "Tool (get_weather_openapi)"
+      "value": "PythonFunctionTool (get_weather_openapi)"
     },
     "startTime": "2026-11-18T13:11:48.572525Z",
     "endTime": "2026-11-18T13:11:48.651557Z",
@@ -1206,7 +1206,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/923b4478b71bf48b",
     "spanId": "923b4478b71bf48b",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:11:48.604772Z",
     "endTime": "2026-11-18T13:11:48.645035Z",
@@ -1368,7 +1368,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/6e179ab59351997d",
     "spanId": "6e179ab59351997d",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:12:10.413344Z",
     "endTime": "2026-11-18T13:12:10.455899Z",
@@ -1517,7 +1517,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/33032fcccd9d719a",
     "spanId": "33032fcccd9d719a",
     "displayName": {
-      "value": "Tool (get_weather_openapi)"
+      "value": "PythonFunctionTool (get_weather_openapi)"
     },
     "startTime": "2026-11-18T13:12:12.993361Z",
     "endTime": "2026-11-18T13:12:13.062141Z",
@@ -1566,7 +1566,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/e54ac00f60e06f5b",
     "spanId": "e54ac00f60e06f5b",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:12:13.025173Z",
     "endTime": "2026-11-18T13:12:13.055017Z",
@@ -1605,7 +1605,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/b2d8318a00ad0f34",
     "spanId": "b2d8318a00ad0f34",
     "displayName": {
-      "value": "Tool (get_weather_openapi)"
+      "value": "PythonFunctionTool (get_weather_openapi)"
     },
     "startTime": "2026-11-18T13:12:12.995038Z",
     "endTime": "2026-11-18T13:12:13.069479Z",
@@ -1654,7 +1654,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/529def9c55e8c9c3",
     "spanId": "529def9c55e8c9c3",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:12:13.023379Z",
     "endTime": "2026-11-18T13:12:13.063013Z",
@@ -1816,7 +1816,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/fff23d77f2a8635c",
     "spanId": "fff23d77f2a8635c",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:12:36.104106Z",
     "endTime": "2026-11-18T13:12:36.138497Z",
@@ -1978,7 +1978,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/9c159f3142078654",
     "spanId": "9c159f3142078654",
     "displayName": {
-      "value": "Tool (openapi_get_weather_ew1_getWeather)"
+      "value": "OpenApiTool (openapi_get_weather_ew1_getWeather)"
     },
     "startTime": "2026-11-18T13:12:50.816483Z",
     "endTime": "2026-11-18T13:12:50.851836Z",
@@ -2087,7 +2087,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/48acd073dcc7352f",
     "spanId": "48acd073dcc7352f",
     "displayName": {
-      "value": "Tool (transfer_to_agent)"
+      "value": "TransferToAgentTool (transfer_to_agent)"
     },
     "startTime": "2026-11-18T13:12:51.450000Z",
     "endTime": "2026-11-18T13:12:51.450000Z",
@@ -2251,7 +2251,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/e6e066b972403746",
     "spanId": "e6e066b972403746",
     "displayName": {
-      "value": "Tool (transfer_to_agent)"
+      "value": "TransferToAgentTool (transfer_to_agent)"
     },
     "startTime": "2026-11-18T13:13:06.215000Z",
     "endTime": "2026-11-18T13:13:06.215000Z",
@@ -2326,7 +2326,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/2ed2cf0ea3a46167",
     "spanId": "2ed2cf0ea3a46167",
     "displayName": {
-      "value": "Tool (farewell_user)"
+      "value": "PythonFunctionTool (farewell_user)"
     },
     "startTime": "2026-11-18T13:13:06.638162Z",
     "endTime": "2026-11-18T13:13:06.689243Z",
@@ -2434,7 +2434,7 @@
     "name": "projects/example-ces-project/traces/dbc954507c34d7218a66c039e40fb482/spans/30a6ade19c96d12a",
     "spanId": "30a6ade19c96d12a",
     "displayName": {
-      "value": "Tool (end_session)"
+      "value": "EndSessionTool (end_session)"
     },
     "startTime": "2026-11-18T13:13:16.112166Z",
     "endTime": "2026-11-18T13:13:16.112215Z",

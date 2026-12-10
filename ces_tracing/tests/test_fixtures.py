@@ -107,7 +107,7 @@ class TestConversationFixtures(unittest.TestCase):
                             self.assertIsNotNone(
                                 tool_span, f"no span adopted propagated ID {sent.group('span_id')}"
                             )
-                            self.assertEqual(tool_span["display_name"], f"Tool ({attrs['name']})")
+                            self.assertEqual(tool_span["display_name"], f"OpenApiTool ({attrs['name']})")
                             self.assertEqual(tool_span["attributes"].get("type"), "OpenApiTool")
                             cb_stage = (callback.get("attributes") or {}).get("stage")
                             self.assertEqual(

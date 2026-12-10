@@ -503,7 +503,9 @@ class TestCESTransform(unittest.TestCase):
         ids = [s["span_id"] for s in spans]
         self.assertEqual(len(ids), len(set(ids)), "span IDs must be unique")
 
-        async_spans = [s for s in spans if s["display_name"] == "Async Tool (get_active_region_monitoring)"]
+        async_spans = [
+            s for s in spans if s["display_name"] == "Async PythonFunctionTool (get_active_region_monitoring)"
+        ]
         sched_span = [s for s in async_spans if s["start_time"].microsecond == 592000][0]
         run_span = [s for s in async_spans if s is not sched_span][0]
 
@@ -554,7 +556,7 @@ class TestCESTransform(unittest.TestCase):
         by_id = {s["span_id"]: s for s in spans}
         run_span = by_id[hash_to_span_id(run_tcid)]
         sched_span = by_id[run_span["parent_span_id"]]
-        self.assertEqual(sched_span["display_name"], "Async Tool (load_reference_data)")
+        self.assertEqual(sched_span["display_name"], "Async PythonFunctionTool (load_reference_data)")
         self.assertEqual(sched_span["attributes"]["response"], '{"result":"pending"}')
         # Scheduled span keeps its existing ID (it has no tool call id, so nothing collided).
         callback_id = sched_span["parent_span_id"]
@@ -620,7 +622,7 @@ class TestCESTransform(unittest.TestCase):
             },
         }
         spans = convert_to_trace_spans(self._async_conv([tool]), [], [], [], "p", "sess-tool-name", redact_pii=True)
-        span = [s for s in spans if s["display_name"] == "Tool (greet_user)"][0]
+        span = [s for s in spans if s["display_name"] == "PythonFunctionTool (greet_user)"][0]
         self.assertEqual(span["attributes"]["name"], "greet_user")
         self.assertEqual(json.loads(span["attributes"]["args"]), {"name": "<REDACTED>", "city": "Zurich"})
 
@@ -754,20 +756,44 @@ class TestCESTransform(unittest.TestCase):
                 "name": "Tool",
                 "attributes": {"name": "fetch_customer_profile_fetchCustomerProfile", "type": "OpenApiTool"},
             }),
-            "Tool (fetch_customer_profile_fetchCustomerProfile)",
+            "OpenApiTool (fetch_customer_profile_fetchCustomerProfile)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "update_session_state", "type": "PythonFunctionTool"},
+            }),
+            "PythonFunctionTool (update_session_state)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "mcp_get_weather_ew1_get_weather", "type": "McpTool"},
+            }),
+            "McpTool (mcp_get_weather_ew1_get_weather)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "end_session", "type": "EndSessionTool"},
+            }),
+            "EndSessionTool (end_session)",
         )
         self.assertEqual(
             format_ces_display_name({
                 "name": "Async Tool",
                 "attributes": {"name": "get_active_region_monitoring", "type": "PythonFunctionTool"},
             }),
-            "Async Tool (get_active_region_monitoring)",
+            "Async PythonFunctionTool (get_active_region_monitoring)",
         )
         self.assertEqual(
             format_ces_display_name({"name": "LLM", "attributes": {"agent": "root_agent", "model": "gemini-2.5-flash"}}),
             "LLM (root_agent)",
         )
-        # Missing/blank attributes fall back to the base span name; other span types stay unchanged.
+        # Missing/blank attributes fall back cleanly; other span types stay unchanged.
+        self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"name": "fetch_weather"}}), "Tool (fetch_weather)")
+        self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"type": "OpenApiTool"}}), "OpenApiTool")
+        self.assertEqual(format_ces_display_name({"name": "Async Tool", "attributes": {"name": "bg_job"}}), "Async Tool (bg_job)")
         self.assertEqual(format_ces_display_name({"name": "Callback", "attributes": {}}), "Callback")
         self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"name": "  "}}), "Tool")
         self.assertEqual(format_ces_display_name({"name": "LLM"}), "LLM")
@@ -813,7 +839,7 @@ class TestCESTransform(unittest.TestCase):
 
         self.assertEqual(cb_span["display_name"], "Callback (BeforeModel)")
         self.assertEqual(llm_span["display_name"], "LLM (root_agent)")
-        self.assertEqual(tool_span["display_name"], "Tool (fetch_customer_profile_fetchCustomerProfile)")
+        self.assertEqual(tool_span["display_name"], "OpenApiTool (fetch_customer_profile_fetchCustomerProfile)")
 
     def test_extract_ces_span_status_maps_vpcsc_and_tool_errors(self):
         vpcsc_msg = (

@@ -73,7 +73,7 @@ PII_ATTRIBUTE_KEYS = {
 SPAN_IDENTITY_ATTRIBUTE_KEYS = {"name"}
 
 # CES span name -> non-PII attribute appended in parentheses to Cloud Trace display names
-# (e.g. "Callback (BeforeModel)", "Tool (fetch_customer_profile)", "LLM (root_agent)").
+# (e.g. "Callback (BeforeModel)", "OpenApiTool (fetch_customer_profile)", "LLM (root_agent)").
 CES_DISPLAY_NAME_DETAIL_KEYS = {
     "Callback": "stage",
     "Tool": "name",
@@ -480,18 +480,32 @@ def truncate_display_name(value: str) -> str:
 def format_ces_display_name(ces_span: Dict[str, Any]) -> str:
     """Formats a CES span's Cloud Trace display name with an identifying qualifier when present.
 
-    Appends a non-PII attribute in parentheses for Callback (<stage>), Tool (<name>),
-    Async Tool (<name>), and LLM (<agent>). Span ID calculation still uses the raw
-    ces_span['name'], leaving span IDs and W3C traceparent correlation unchanged.
+    For Tool / Async Tool spans, replaces the generic "Tool" prefix with attributes['type'] when
+    present (e.g. "OpenApiTool (fetch_customer_profile)", "PythonFunctionTool (greet_user)",
+    "Async PythonFunctionTool (get_active_region_monitoring)"). For Callback and LLM spans,
+    appends attributes['stage'] or attributes['agent'] in parentheses.
+
+    Span ID calculation still uses the raw ces_span['name'], leaving span IDs and W3C
+    traceparent correlation unchanged.
     """
     base_name = ces_span.get("name") or "CES Span"
-    detail_key = CES_DISPLAY_NAME_DETAIL_KEYS.get(base_name)
     attrs = ces_span.get("attributes")
-    if detail_key and isinstance(attrs, dict):
+    if not isinstance(attrs, dict):
+        return truncate_display_name(base_name)
+
+    label = base_name
+    if base_name in ("Tool", ASYNC_TOOL_SPAN_NAME):
+        tool_type = attrs.get("type")
+        if isinstance(tool_type, str) and tool_type.strip():
+            prefix = "Async " if base_name == ASYNC_TOOL_SPAN_NAME else ""
+            label = f"{prefix}{tool_type.strip()}"
+
+    detail_key = CES_DISPLAY_NAME_DETAIL_KEYS.get(base_name)
+    if detail_key:
         detail = attrs.get(detail_key)
         if isinstance(detail, str) and detail.strip():
-            return truncate_display_name(f"{base_name} ({detail.strip()})")
-    return truncate_display_name(base_name)
+            return truncate_display_name(f"{label} ({detail.strip()})")
+    return truncate_display_name(label)
 
 
 def _resolve_grpc_status_code(raw_code: Any) -> Optional[int]:
