@@ -26,6 +26,7 @@ if src_dir not in sys.path:
 
 from transform import (
     convert_to_trace_spans,
+    extract_ces_span_status,
     extract_complete_conversation_event,
     format_ces_display_name,
     format_span_for_cloud_trace_json,
@@ -813,6 +814,146 @@ class TestCESTransform(unittest.TestCase):
         self.assertEqual(cb_span["display_name"], "Callback (BeforeModel)")
         self.assertEqual(llm_span["display_name"], "LLM (root_agent)")
         self.assertEqual(tool_span["display_name"], "Tool (fetch_customer_profile_fetchCustomerProfile)")
+
+    def test_extract_ces_span_status_maps_vpcsc_and_tool_errors(self):
+        vpcsc_msg = (
+            "Failed to execute tool call: HTTP request to "
+            "https://telecom-cx-gateway.uc.gateway.dev/v1/customers/profile is blocked as the "
+            "project is protected by VPC-SC and domain https://telecom-cx-gateway.uc.gateway.dev "
+            "is not in the list of allowed origins. Alternatively, tools configured with Service "
+            "Directory are allowed when the project is protected by VPC-SC."
+        )
+        vpcsc_span = {
+            "name": "Tool",
+            "attributes": {
+                "name": "fetch_customer_profile_fetchCustomerProfile",
+                "type": "OpenApiTool",
+                "error": vpcsc_msg,
+                "response": {
+                    "status": "error",
+                    "errorCode": "PERMISSION_DENIED",
+                    "error": vpcsc_msg,
+                },
+            },
+        }
+        status = extract_ces_span_status(vpcsc_span)
+        self.assertEqual(status, {"code": 7, "message": vpcsc_msg})
+        # Full VPC-SC explanation (> 256 chars) is preserved in status.message.
+        self.assertGreater(len(status["message"]), 256)
+
+        # HTTP 500 INTERNAL error
+        internal_span = {
+            "name": "Tool",
+            "attributes": {
+                "error": "500 Internal Server Error",
+                "response": {"status": "error", "errorCode": "INTERNAL"},
+            },
+        }
+        self.assertEqual(
+            extract_ces_span_status(internal_span),
+            {"code": 13, "message": "500 Internal Server Error"},
+        )
+
+        # Missing/unknown errorCode falls back to UNKNOWN (2)
+        unknown_span = {"name": "Tool", "attributes": {"error": "Unexpected failure"}}
+        self.assertEqual(
+            extract_ces_span_status(unknown_span),
+            {"code": 2, "message": "Unexpected failure"},
+        )
+
+        # Response-only error dict (no top-level attributes['error'])
+        resp_only_span = {
+            "name": "Tool",
+            "attributes": {
+                "response": {"status": "error", "errorCode": "DEADLINE_EXCEEDED", "error": "Timed out"}
+            },
+        }
+        self.assertEqual(
+            extract_ces_span_status(resp_only_span),
+            {"code": 4, "message": "Timed out"},
+        )
+
+        # Successful response with error=None must not produce an error status
+        ok_span = {
+            "name": "Tool",
+            "attributes": {
+                "name": "update_session_state",
+                "response": {"result": {"status": "SUCCESS", "error": None}},
+            },
+        }
+        self.assertIsNone(extract_ces_span_status(ok_span))
+
+    def test_convert_to_trace_spans_sets_status_on_ces_and_audit_errors(self):
+        session = "sess-error-spans"
+        tcid = "adk-vpcsc-err-1"
+        err_msg = "Blocked by VPC-SC"
+        conv = self._async_conv(
+            [
+                {
+                    "name": "Tool",
+                    "startTime": "2026-12-09T16:06:57.044581Z",
+                    "endTime": "2026-12-09T16:06:57.064634Z",
+                    "attributes": {
+                        "name": "fetch_customer_profile_fetchCustomerProfile",
+                        "type": "OpenApiTool",
+                        "tool call id": tcid,
+                        "error": err_msg,
+                        "response": {"status": "error", "errorCode": "PERMISSION_DENIED", "error": err_msg},
+                    },
+                }
+            ]
+        )
+        audit_entries = [
+            {
+                "insertId": "op-err-end",
+                "timestamp": "2026-12-09T16:07:01.499602Z",
+                "receiveTimestamp": "2026-12-09T16:07:01.770321Z",
+                "severity": "ERROR",
+                "operation": {"id": "op-bidi-err", "first": True, "last": True},
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Participants.BidiStreamingAnalyzeContent",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 9, "message": "Session has already ended."},
+                },
+            },
+            {
+                "insertId": "single-ok",
+                "timestamp": "2026-12-09T16:07:01.498118Z",
+                "severity": "INFO",
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 0, "message": ""},
+                },
+            },
+            {
+                "insertId": "single-err",
+                "timestamp": "2026-12-09T16:07:02.000000Z",
+                "severity": "ERROR",
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Conversations.UpdateConversation",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 7, "message": "Permission denied"},
+                },
+            },
+        ]
+        spans = convert_to_trace_spans(conv, audit_entries, [], [], "p", session, redact_pii=True)
+        by_id = {s["span_id"]: s for s in spans}
+
+        tool_span = by_id[hash_to_span_id(tcid)]
+        self.assertEqual(tool_span["status"], {"code": 7, "message": err_msg})
+        tool_json = format_span_for_cloud_trace_json(tool_span)
+        self.assertEqual(tool_json["status"], {"code": 7, "message": err_msg})
+
+        op_span = by_id[hash_to_span_id("op-bidi-err")]
+        self.assertEqual(op_span["status"], {"code": 9, "message": "Session has already ended."})
+
+        ok_span = by_id[hash_to_span_id("single-ok")]
+        self.assertNotIn("status", ok_span)
+        self.assertNotIn("status", format_span_for_cloud_trace_json(ok_span))
+
+        err_event_span = by_id[hash_to_span_id("single-err")]
+        self.assertEqual(err_event_span["status"], {"code": 7, "message": "Permission denied"})
 
 
 if __name__ == "__main__":

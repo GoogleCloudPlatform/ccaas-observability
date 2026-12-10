@@ -27,10 +27,12 @@ from google.auth.transport.requests import AuthorizedSession
 from google.api_core.exceptions import BadRequest, InvalidArgument
 from google.cloud import trace_v2
 from google.protobuf import timestamp_pb2
+from google.rpc import status_pb2
 
 from transform import (
     MAX_ATTRIBUTE_STRING_BYTES,
     MAX_DISPLAY_NAME_BYTES,
+    MAX_STATUS_MESSAGE_BYTES,
     convert_to_trace_spans,
     extract_complete_conversation_event,
     hash_to_trace_id,
@@ -421,16 +423,22 @@ def _to_protobuf_span(span_dict: Dict[str, Any]) -> trace_v2.types.Span:
 
     display_str = truncate_str(span_dict["display_name"], MAX_DISPLAY_NAME_BYTES)
 
-    pb_span = trace_v2.types.Span(
-        name=span_dict["name"],
-        span_id=span_dict["span_id"],
-        parent_span_id=span_dict.get("parent_span_id", ""),
-        display_name=trace_v2.types.TruncatableString(value=display_str),
-        start_time=start_pb,
-        end_time=end_pb,
-        attributes=trace_v2.types.Span.Attributes(attribute_map=attr_map),
-    )
-    return pb_span
+    span_kwargs: Dict[str, Any] = {
+        "name": span_dict["name"],
+        "span_id": span_dict["span_id"],
+        "parent_span_id": span_dict.get("parent_span_id", ""),
+        "display_name": trace_v2.types.TruncatableString(value=display_str),
+        "start_time": start_pb,
+        "end_time": end_pb,
+        "attributes": trace_v2.types.Span.Attributes(attribute_map=attr_map),
+    }
+    status_obj = span_dict.get("status")
+    if isinstance(status_obj, dict) and status_obj.get("code"):
+        span_kwargs["status"] = status_pb2.Status(
+            code=int(status_obj["code"]),
+            message=truncate_str(str(status_obj.get("message", "")), MAX_STATUS_MESSAGE_BYTES),
+        )
+    return trace_v2.types.Span(**span_kwargs)
 
 
 class TransientLookupError(Exception):
@@ -529,6 +537,7 @@ def write_trace_spans(project_id: str, spans: List[Dict[str, Any]]) -> bool:
     #   start_time      datetime (UTC)                                    -> startTimeUnixNano
     #   end_time        datetime (UTC)                                    -> endTimeUnixNano
     #   attributes      Dict[str, str | int | bool]                       -> attributes (KeyValue)
+    #   status          optional {"code": int, "message": str}            -> status (Status)
     # IDs are deterministic and W3C Trace Context compatible, so no translation is needed.
     #
     # Considerations for an OTLP exporter:

@@ -778,6 +778,10 @@
           }
         }
       }
+    },
+    "status": {
+      "code": 13,
+      "message": "Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application."
     }
   },
   {
@@ -1143,6 +1147,10 @@
           }
         }
       }
+    },
+    "status": {
+      "code": 13,
+      "message": "Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application."
     }
   },
   {

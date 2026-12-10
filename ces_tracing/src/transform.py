@@ -27,6 +27,28 @@ logger = logging.getLogger("ces_tracer_transform")
 # Cloud Trace API string byte truncation limits
 MAX_DISPLAY_NAME_BYTES = 128
 MAX_ATTRIBUTE_STRING_BYTES = 256
+MAX_STATUS_MESSAGE_BYTES = 1024
+
+# Canonical google.rpc.Code enum values (kept inline so transform.py has no external dependencies).
+GRPC_STATUS_CODES = {
+    "OK": 0,
+    "CANCELLED": 1,
+    "UNKNOWN": 2,
+    "INVALID_ARGUMENT": 3,
+    "DEADLINE_EXCEEDED": 4,
+    "NOT_FOUND": 5,
+    "ALREADY_EXISTS": 6,
+    "PERMISSION_DENIED": 7,
+    "RESOURCE_EXHAUSTED": 8,
+    "FAILED_PRECONDITION": 9,
+    "ABORTED": 10,
+    "OUT_OF_RANGE": 11,
+    "UNIMPLEMENTED": 12,
+    "INTERNAL": 13,
+    "UNAVAILABLE": 14,
+    "DATA_LOSS": 15,
+    "UNAUTHENTICATED": 16,
+}
 
 # Sensitive attribute keys redacted when redact_pii=True
 PII_ATTRIBUTE_KEYS = {
@@ -472,6 +494,86 @@ def format_ces_display_name(ces_span: Dict[str, Any]) -> str:
     return truncate_display_name(base_name)
 
 
+def _resolve_grpc_status_code(raw_code: Any) -> Optional[int]:
+    """Maps a canonical google.rpc.Code name or positive integer to a non-zero gRPC status code."""
+    if isinstance(raw_code, bool) or raw_code is None:
+        return None
+    if isinstance(raw_code, int):
+        return raw_code if raw_code > 0 else None
+    if isinstance(raw_code, str):
+        normalized = raw_code.strip().upper()
+        if normalized in GRPC_STATUS_CODES:
+            code = GRPC_STATUS_CODES[normalized]
+            return code if code > 0 else None
+        if normalized.isdigit():
+            code = int(normalized)
+            return code if code > 0 else None
+    return None
+
+
+def extract_ces_span_status(ces_span: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Extracts a non-OK google.rpc.Status dict from a failing CES span, or None if OK.
+
+    Recognizes CES tool/callback error spans that populate attributes['error'] (e.g. VPC-SC
+    PERMISSION_DENIED, HTTP 5xx INTERNAL) and/or attributes['response'] with status='error' or a
+    non-empty string 'error' field. Maps attributes['errorCode'] / response['errorCode'] to the
+    canonical gRPC status code, defaulting to UNKNOWN (2).
+    """
+    attrs = ces_span.get("attributes")
+    if not isinstance(attrs, dict):
+        return None
+
+    error_attr = attrs.get("error")
+    error_str = error_attr.strip() if isinstance(error_attr, str) else ""
+
+    response = attrs.get("response")
+    resp_is_error = False
+    resp_error_str = ""
+    resp_code_raw: Any = None
+    if isinstance(response, dict):
+        resp_status = response.get("status")
+        resp_is_error = isinstance(resp_status, str) and resp_status.strip().lower() == "error"
+        resp_err = response.get("error")
+        if isinstance(resp_err, str):
+            resp_error_str = resp_err.strip()
+        resp_code_raw = response.get("errorCode")
+        if resp_code_raw is None:
+            resp_code_raw = response.get("error_code")
+
+    if not error_str and not resp_error_str and not resp_is_error:
+        return None
+
+    attr_code_raw = attrs.get("errorCode")
+    if attr_code_raw is None:
+        attr_code_raw = attrs.get("error_code")
+
+    code = (
+        _resolve_grpc_status_code(attr_code_raw)
+        or _resolve_grpc_status_code(resp_code_raw)
+        or GRPC_STATUS_CODES["UNKNOWN"]
+    )
+    message = error_str or resp_error_str or str(attr_code_raw or resp_code_raw or "ERROR")
+    return {
+        "code": code,
+        "message": truncate_str(message, MAX_STATUS_MESSAGE_BYTES),
+    }
+
+
+def _extract_audit_status(status_obj: Any) -> Optional[Dict[str, Any]]:
+    """Extracts a non-OK google.rpc.Status dict from a Cloud Audit Log protoPayload.status."""
+    if not isinstance(status_obj, dict):
+        return None
+    code = _resolve_grpc_status_code(status_obj.get("code"))
+    if code is None:
+        return None
+    msg = status_obj.get("message")
+    msg_str = msg.strip() if isinstance(msg, str) else ""
+    return {
+        "code": code,
+        "message": truncate_str(msg_str, MAX_STATUS_MESSAGE_BYTES),
+    }
+
+
 def convert_attribute_value(
     val: Any, key: str = "", redact_pii: bool = False
 ) -> Optional[Any]:
@@ -558,7 +660,7 @@ def _convert_ces_span(
             if converted is not None:
                 attr_map[k] = converted
 
-    return {
+    span_dict: Dict[str, Any] = {
         "name": span_name,
         "span_id": span_id,
         "parent_span_id": parent_span_id,
@@ -567,6 +669,10 @@ def _convert_ces_span(
         "end_time": end_time,
         "attributes": attr_map,
     }
+    status = extract_ces_span_status(ces_span)
+    if status is not None:
+        span_dict["status"] = status
+    return span_dict
 
 
 def _convert_children(
@@ -815,17 +921,19 @@ def convert_to_trace_spans(
                 str(op["status"].get("message", "")), MAX_ATTRIBUTE_STRING_BYTES
             )
 
-        spans.append(
-            {
-                "name": span_name,
-                "span_id": span_id,
-                "parent_span_id": root_span_id,
-                "display_name": truncate_display_name(short_name),
-                "start_time": st,
-                "end_time": et,
-                "attributes": attr_map,
-            }
-        )
+        op_span: Dict[str, Any] = {
+            "name": span_name,
+            "span_id": span_id,
+            "parent_span_id": root_span_id,
+            "display_name": truncate_display_name(short_name),
+            "start_time": st,
+            "end_time": et,
+            "attributes": attr_map,
+        }
+        op_status = _extract_audit_status(op.get("status"))
+        if op_status is not None:
+            op_span["status"] = op_status
+        spans.append(op_span)
 
     # Ingest Single (non-operation) audit log events as 10ms spans
     for idx, entry in enumerate(single_entries):
@@ -854,17 +962,19 @@ def convert_to_trace_spans(
                 str(status_obj.get("message", "")), MAX_ATTRIBUTE_STRING_BYTES
             )
 
-        spans.append(
-            {
-                "name": span_name,
-                "span_id": span_id,
-                "parent_span_id": root_span_id,
-                "display_name": truncate_display_name(short_name),
-                "start_time": event_time,
-                "end_time": event_time + timedelta(milliseconds=10),
-                "attributes": attr_map,
-            }
-        )
+        event_span: Dict[str, Any] = {
+            "name": span_name,
+            "span_id": span_id,
+            "parent_span_id": root_span_id,
+            "display_name": truncate_display_name(short_name),
+            "start_time": event_time,
+            "end_time": event_time + timedelta(milliseconds=10),
+            "attributes": attr_map,
+        }
+        event_status = _extract_audit_status(status_obj)
+        if event_status is not None:
+            event_span["status"] = event_status
+        spans.append(event_span)
 
     # Ingest Incoming Call log events (action as span name, other fields as attributes)
     for idx, entry in enumerate(incoming_call_entries):
@@ -1050,4 +1160,11 @@ def format_span_for_cloud_trace_json(span: Dict[str, Any]) -> Dict[str, Any]:
         result["parentSpanId"] = span["parent_span_id"]
     if attr_map_json:
         result["attributes"] = {"attributeMap": attr_map_json}
+    status_obj = span.get("status")
+    if isinstance(status_obj, dict) and status_obj.get("code"):
+        status_json: Dict[str, Any] = {"code": int(status_obj["code"])}
+        msg = status_obj.get("message")
+        if isinstance(msg, str) and msg:
+            status_json["message"] = truncate_str(msg, MAX_STATUS_MESSAGE_BYTES)
+        result["status"] = status_json
     return result
