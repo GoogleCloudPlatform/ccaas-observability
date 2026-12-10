@@ -26,10 +26,12 @@ if src_dir not in sys.path:
 
 from transform import (
     convert_to_trace_spans,
+    extract_ces_span_status,
     extract_complete_conversation_event,
+    format_ces_display_name,
     format_span_for_cloud_trace_json,
     get_span_id,
-     get_user_utterance,
+    get_user_utterance,
     hash_to_span_id,
     hash_to_trace_id,
     parse_ces_agent_resource,
@@ -388,6 +390,7 @@ class TestCESTransform(unittest.TestCase):
         # Tool child span checks (must use hash_to_span_id("call-id-xyz-789") and parent under Turn 1)
         tool_span = spans_by_id[tool_span_id]
         self.assertEqual(tool_span["parent_span_id"], turn_span_id)
+        self.assertEqual(tool_span["display_name"], "Tool (fetch_weather)")
 
         # Verify JSON formatting helper
         json_span = format_span_for_cloud_trace_json(turn_span)
@@ -500,7 +503,9 @@ class TestCESTransform(unittest.TestCase):
         ids = [s["span_id"] for s in spans]
         self.assertEqual(len(ids), len(set(ids)), "span IDs must be unique")
 
-        async_spans = [s for s in spans if s["display_name"] == "Async Tool"]
+        async_spans = [
+            s for s in spans if s["display_name"] == "Async PythonFunctionTool (get_active_region_monitoring)"
+        ]
         sched_span = [s for s in async_spans if s["start_time"].microsecond == 592000][0]
         run_span = [s for s in async_spans if s is not sched_span][0]
 
@@ -551,7 +556,7 @@ class TestCESTransform(unittest.TestCase):
         by_id = {s["span_id"]: s for s in spans}
         run_span = by_id[hash_to_span_id(run_tcid)]
         sched_span = by_id[run_span["parent_span_id"]]
-        self.assertEqual(sched_span["display_name"], "Async Tool")
+        self.assertEqual(sched_span["display_name"], "Async PythonFunctionTool (load_reference_data)")
         self.assertEqual(sched_span["attributes"]["response"], '{"result":"pending"}')
         # Scheduled span keeps its existing ID (it has no tool call id, so nothing collided).
         callback_id = sched_span["parent_span_id"]
@@ -617,7 +622,7 @@ class TestCESTransform(unittest.TestCase):
             },
         }
         spans = convert_to_trace_spans(self._async_conv([tool]), [], [], [], "p", "sess-tool-name", redact_pii=True)
-        span = [s for s in spans if s["display_name"] == "Tool"][0]
+        span = [s for s in spans if s["display_name"] == "PythonFunctionTool (greet_user)"][0]
         self.assertEqual(span["attributes"]["name"], "greet_user")
         self.assertEqual(json.loads(span["attributes"]["args"]), {"name": "<REDACTED>", "city": "Zurich"})
 
@@ -692,6 +697,23 @@ class TestCESTransform(unittest.TestCase):
         }
         self.assertEqual(by_city, {"Paris": "aaaaaaaaaaaaaaa1", "Tokyo": "aaaaaaaaaaaaaaa2"})
 
+    def test_mcp_tool_without_stdout_hint_falls_back_to_hashed_span_id(self):
+        # Reproduces Gaurav's case: a callback (no function_call_id) calls an MCP tool with a
+        # random span ID in the traceparent header, without printing a 'traceparent tool=...'
+        # hint. Because CES does not record MCP custom headers in args, ces_tracing cannot know
+        # the random span ID and generates hash(parent/tool/1) instead.
+        session = "sess-mcp-no-hint"
+        tool = "mcp_get_weather_ew1_get_weather"
+        child = self._openapi_child("2026-11-12T09:40:00.200000Z", {"city": "Zurich"}, tool, "McpTool")
+        spans = convert_to_trace_spans(
+            self._callback_with_child_tools([child], stdout=""), [], [], [], "p", session
+        )
+        mcp_span = [s for s in spans if s["attributes"].get("type") == "McpTool"][0]
+        self.assertEqual(
+            mcp_span["span_id"],
+            hash_to_span_id(f"{mcp_span['parent_span_id']}/{tool}/1"),
+        )
+
     def test_same_propagated_span_id_sent_twice_is_adopted_once(self):
         session = "sess-dup-propagated"
         trace_id = hash_to_trace_id(session)
@@ -720,9 +742,244 @@ class TestCESTransform(unittest.TestCase):
         }
         conv = self._async_conv([scheduled])
         spans = convert_to_trace_spans(conv, [], [], [], "p", "sess-async-last")
-        sched_span = [s for s in spans if s["display_name"] == "Async Tool"][0]
+        sched_span = [s for s in spans if s["display_name"] == "Async Tool (start_verification)"][0]
         self.assertEqual(sched_span["span_id"], hash_to_span_id(tcid))
         self.assertEqual(sched_span["parent_span_id"], hash_to_span_id("sess-async-last/turn/0"))
+
+    def test_format_ces_display_name_enriches_callback_tool_and_llm_spans(self):
+        self.assertEqual(
+            format_ces_display_name({"name": "Callback", "attributes": {"stage": "BeforeModel", "agent": "root_agent"}}),
+            "Callback (BeforeModel)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "fetch_customer_profile_fetchCustomerProfile", "type": "OpenApiTool"},
+            }),
+            "OpenApiTool (fetch_customer_profile_fetchCustomerProfile)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "update_session_state", "type": "PythonFunctionTool"},
+            }),
+            "PythonFunctionTool (update_session_state)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "mcp_get_weather_ew1_get_weather", "type": "McpTool"},
+            }),
+            "McpTool (mcp_get_weather_ew1_get_weather)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Tool",
+                "attributes": {"name": "end_session", "type": "EndSessionTool"},
+            }),
+            "EndSessionTool (end_session)",
+        )
+        self.assertEqual(
+            format_ces_display_name({
+                "name": "Async Tool",
+                "attributes": {"name": "get_active_region_monitoring", "type": "PythonFunctionTool"},
+            }),
+            "Async PythonFunctionTool (get_active_region_monitoring)",
+        )
+        self.assertEqual(
+            format_ces_display_name({"name": "LLM", "attributes": {"agent": "root_agent", "model": "gemini-2.5-flash"}}),
+            "LLM (root_agent)",
+        )
+        # Missing/blank attributes fall back cleanly; other span types stay unchanged.
+        self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"name": "fetch_weather"}}), "Tool (fetch_weather)")
+        self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"type": "OpenApiTool"}}), "OpenApiTool")
+        self.assertEqual(format_ces_display_name({"name": "Async Tool", "attributes": {"name": "bg_job"}}), "Async Tool (bg_job)")
+        self.assertEqual(format_ces_display_name({"name": "Callback", "attributes": {}}), "Callback")
+        self.assertEqual(format_ces_display_name({"name": "Tool", "attributes": {"name": "  "}}), "Tool")
+        self.assertEqual(format_ces_display_name({"name": "LLM"}), "LLM")
+        self.assertEqual(format_ces_display_name({"name": "TTS", "attributes": {"voice": "Aoede"}}), "TTS")
+
+    def test_enriched_display_names_survive_pii_redaction_without_changing_span_ids(self):
+        session = "sess-display-names"
+        cb_start = "2026-12-09T16:06:35.672624Z"
+        llm_start = "2026-12-09T16:06:36.000000Z"
+        tool_tcid = "adk-9d994b62-e178-4a81-80d5-beeda0e95ddb"
+        children = [
+            {
+                "name": "Callback",
+                "startTime": cb_start,
+                "endTime": "2026-12-09T16:06:35.698314Z",
+                "attributes": {"stage": "BeforeModel", "agent": "root_agent"},
+            },
+            {
+                "name": "LLM",
+                "startTime": llm_start,
+                "endTime": "2026-12-09T16:06:36.400000Z",
+                "attributes": {"agent": "root_agent", "model": "gemini-composite-v2"},
+            },
+            {
+                "name": "Tool",
+                "startTime": "2026-12-09T16:06:36.500000Z",
+                "endTime": "2026-12-09T16:06:36.600000Z",
+                "attributes": {
+                    "name": "fetch_customer_profile_fetchCustomerProfile",
+                    "type": "OpenApiTool",
+                    "tool call id": tool_tcid,
+                },
+            },
+        ]
+        spans = convert_to_trace_spans(self._async_conv(children), [], [], [], "p", session, redact_pii=True)
+        by_id = {s["span_id"]: s for s in spans}
+        turn_id = hash_to_span_id(f"{session}/turn/0")
+
+        # Span IDs still hash the raw CES span names ("Callback", "LLM", tool_tcid).
+        cb_span = by_id[hash_to_span_id(f"{turn_id}/Callback/{cb_start}")]
+        llm_span = by_id[hash_to_span_id(f"{turn_id}/LLM/{llm_start}")]
+        tool_span = by_id[hash_to_span_id(tool_tcid)]
+
+        self.assertEqual(cb_span["display_name"], "Callback (BeforeModel)")
+        self.assertEqual(llm_span["display_name"], "LLM (root_agent)")
+        self.assertEqual(tool_span["display_name"], "OpenApiTool (fetch_customer_profile_fetchCustomerProfile)")
+
+    def test_extract_ces_span_status_maps_vpcsc_and_tool_errors(self):
+        vpcsc_msg = (
+            "Failed to execute tool call: HTTP request to "
+            "https://telecom-cx-gateway.uc.gateway.dev/v1/customers/profile is blocked as the "
+            "project is protected by VPC-SC and domain https://telecom-cx-gateway.uc.gateway.dev "
+            "is not in the list of allowed origins. Alternatively, tools configured with Service "
+            "Directory are allowed when the project is protected by VPC-SC."
+        )
+        vpcsc_span = {
+            "name": "Tool",
+            "attributes": {
+                "name": "fetch_customer_profile_fetchCustomerProfile",
+                "type": "OpenApiTool",
+                "error": vpcsc_msg,
+                "response": {
+                    "status": "error",
+                    "errorCode": "PERMISSION_DENIED",
+                    "error": vpcsc_msg,
+                },
+            },
+        }
+        status = extract_ces_span_status(vpcsc_span)
+        self.assertEqual(status, {"code": 7, "message": vpcsc_msg})
+        # Full VPC-SC explanation (> 256 chars) is preserved in status.message.
+        self.assertGreater(len(status["message"]), 256)
+
+        # HTTP 500 INTERNAL error
+        internal_span = {
+            "name": "Tool",
+            "attributes": {
+                "error": "500 Internal Server Error",
+                "response": {"status": "error", "errorCode": "INTERNAL"},
+            },
+        }
+        self.assertEqual(
+            extract_ces_span_status(internal_span),
+            {"code": 13, "message": "500 Internal Server Error"},
+        )
+
+        # Missing/unknown errorCode falls back to UNKNOWN (2)
+        unknown_span = {"name": "Tool", "attributes": {"error": "Unexpected failure"}}
+        self.assertEqual(
+            extract_ces_span_status(unknown_span),
+            {"code": 2, "message": "Unexpected failure"},
+        )
+
+        # Response-only error dict (no top-level attributes['error'])
+        resp_only_span = {
+            "name": "Tool",
+            "attributes": {
+                "response": {"status": "error", "errorCode": "DEADLINE_EXCEEDED", "error": "Timed out"}
+            },
+        }
+        self.assertEqual(
+            extract_ces_span_status(resp_only_span),
+            {"code": 4, "message": "Timed out"},
+        )
+
+        # Successful response with error=None must not produce an error status
+        ok_span = {
+            "name": "Tool",
+            "attributes": {
+                "name": "update_session_state",
+                "response": {"result": {"status": "SUCCESS", "error": None}},
+            },
+        }
+        self.assertIsNone(extract_ces_span_status(ok_span))
+
+    def test_convert_to_trace_spans_sets_status_on_ces_and_audit_errors(self):
+        session = "sess-error-spans"
+        tcid = "adk-vpcsc-err-1"
+        err_msg = "Blocked by VPC-SC"
+        conv = self._async_conv(
+            [
+                {
+                    "name": "Tool",
+                    "startTime": "2026-12-09T16:06:57.044581Z",
+                    "endTime": "2026-12-09T16:06:57.064634Z",
+                    "attributes": {
+                        "name": "fetch_customer_profile_fetchCustomerProfile",
+                        "type": "OpenApiTool",
+                        "tool call id": tcid,
+                        "error": err_msg,
+                        "response": {"status": "error", "errorCode": "PERMISSION_DENIED", "error": err_msg},
+                    },
+                }
+            ]
+        )
+        audit_entries = [
+            {
+                "insertId": "op-err-end",
+                "timestamp": "2026-12-09T16:07:01.499602Z",
+                "receiveTimestamp": "2026-12-09T16:07:01.770321Z",
+                "severity": "ERROR",
+                "operation": {"id": "op-bidi-err", "first": True, "last": True},
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Participants.BidiStreamingAnalyzeContent",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 9, "message": "Session has already ended."},
+                },
+            },
+            {
+                "insertId": "single-ok",
+                "timestamp": "2026-12-09T16:07:01.498118Z",
+                "severity": "INFO",
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 0, "message": ""},
+                },
+            },
+            {
+                "insertId": "single-err",
+                "timestamp": "2026-12-09T16:07:02.000000Z",
+                "severity": "ERROR",
+                "protoPayload": {
+                    "methodName": "google.cloud.dialogflow.v2beta1.Conversations.UpdateConversation",
+                    "resourceName": f"projects/p/locations/europe-west1/conversations/{session}",
+                    "status": {"code": 7, "message": "Permission denied"},
+                },
+            },
+        ]
+        spans = convert_to_trace_spans(conv, audit_entries, [], [], "p", session, redact_pii=True)
+        by_id = {s["span_id"]: s for s in spans}
+
+        tool_span = by_id[hash_to_span_id(tcid)]
+        self.assertEqual(tool_span["status"], {"code": 7, "message": err_msg})
+        tool_json = format_span_for_cloud_trace_json(tool_span)
+        self.assertEqual(tool_json["status"], {"code": 7, "message": err_msg})
+
+        op_span = by_id[hash_to_span_id("op-bidi-err")]
+        self.assertEqual(op_span["status"], {"code": 9, "message": "Session has already ended."})
+
+        ok_span = by_id[hash_to_span_id("single-ok")]
+        self.assertNotIn("status", ok_span)
+        self.assertNotIn("status", format_span_for_cloud_trace_json(ok_span))
+
+        err_event_span = by_id[hash_to_span_id("single-err")]
+        self.assertEqual(err_event_span["status"], {"code": 7, "message": "Permission denied"})
 
 
 if __name__ == "__main__":

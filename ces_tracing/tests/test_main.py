@@ -130,6 +130,17 @@ def _install_fallback_stubs_if_needed():
         google_mod.protobuf = pb_mod
         sys.modules["google.protobuf.timestamp_pb2"] = ts_mod
 
+    try:
+        from google.rpc import status_pb2  # noqa: F401
+    except ImportError:
+        google_mod = sys.modules.setdefault("google", types.ModuleType("google"))
+        rpc_mod = sys.modules.setdefault("google.rpc", types.ModuleType("google.rpc"))
+        status_mod = types.ModuleType("google.rpc.status_pb2")
+        status_mod.Status = MagicMock()
+        rpc_mod.status_pb2 = status_mod
+        google_mod.rpc = rpc_mod
+        sys.modules["google.rpc.status_pb2"] = status_mod
+
 
 _install_fallback_stubs_if_needed()
 import main  # noqa: E402
@@ -596,6 +607,36 @@ class TestProjectNumberNormalization(unittest.TestCase):
             body, status = self._invoke_endpoint(self._numeric_agent_event())
         self.assertEqual(status, 500)
         mock_write.assert_not_called()
+
+
+class TestProtobufSpanStatus(unittest.TestCase):
+    def test_to_protobuf_span_attaches_status_only_when_present(self):
+        from datetime import datetime, timezone
+
+        t0 = datetime(2026, 12, 9, 16, 6, 57, tzinfo=timezone.utc)
+        t1 = datetime(2026, 12, 9, 16, 6, 58, tzinfo=timezone.utc)
+        base = {
+            "name": "projects/p/traces/00000000000000000000000000000001/spans/0000000000000001",
+            "span_id": "0000000000000001",
+            "parent_span_id": "",
+            "display_name": "Tool (fetch_customer_profile)",
+            "start_time": t0,
+            "end_time": t1,
+            "attributes": {"type": "OpenApiTool"},
+        }
+
+        with patch.object(main.trace_v2.types, "Span") as mock_span_cls, \
+                patch.object(main.status_pb2, "Status", side_effect=lambda **kw: kw) as mock_status_cls:
+            main._to_protobuf_span(base)
+            self.assertNotIn("status", mock_span_cls.call_args.kwargs)
+            mock_status_cls.assert_not_called()
+
+            err_span = dict(base, status={"code": 7, "message": "blocked by VPC-SC"})
+            main._to_protobuf_span(err_span)
+            self.assertEqual(
+                mock_span_cls.call_args.kwargs["status"],
+                {"code": 7, "message": "blocked by VPC-SC"},
+            )
 
 
 if __name__ == "__main__":
