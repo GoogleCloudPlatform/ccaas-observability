@@ -19,15 +19,23 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("ces_tracer_transform")
 
-# Cloud Trace API string byte truncation limits
-MAX_DISPLAY_NAME_BYTES = 128
-MAX_ATTRIBUTE_STRING_BYTES = 256
-MAX_STATUS_MESSAGE_BYTES = 1024
+# OTLP string truncation limits (well within Google Telemetry API 64 KiB attribute / 1 KiB name caps)
+MAX_DISPLAY_NAME_BYTES = 1024
+MAX_ATTRIBUTE_STRING_BYTES = 16384
+MAX_STATUS_MESSAGE_BYTES = 4096
+
+# OTLP SpanKind and StatusCode enum values (opentelemetry.proto.trace.v1)
+OTLP_SPAN_KIND_INTERNAL = 1
+OTLP_STATUS_CODE_ERROR = 2
+
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_SPAN_NAME_TRACE_ID_RE = re.compile(r"/traces/(?P<trace_id>[0-9a-f]{32})/spans/")
 
 # Canonical google.rpc.Code enum values (kept inline so transform.py has no external dependencies).
 GRPC_STATUS_CODES = {
@@ -473,7 +481,7 @@ def truncate_str(value: str, max_len: int) -> str:
 
 
 def truncate_display_name(value: str) -> str:
-    """Truncates a span display name to Cloud Trace's 128-character limit."""
+    """Truncates a span display name to MAX_DISPLAY_NAME_BYTES characters."""
     return truncate_str(value, MAX_DISPLAY_NAME_BYTES)
 
 
@@ -591,7 +599,7 @@ def _extract_audit_status(status_obj: Any) -> Optional[Dict[str, Any]]:
 def convert_attribute_value(
     val: Any, key: str = "", redact_pii: bool = False
 ) -> Optional[Any]:
-    """Converts an arbitrary attribute value into a primitive supported by Cloud Trace (str, int, bool)."""
+    """Converts an arbitrary attribute value into an OTLP-compatible primitive (str, int, float, bool)."""
     if val is None:
         return None
 
@@ -604,7 +612,7 @@ def convert_attribute_value(
     if isinstance(val, int):
         return val
     if isinstance(val, float):
-        return truncate_str(f"{val:f}", MAX_ATTRIBUTE_STRING_BYTES)
+        return val if math.isfinite(val) else truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)
     if isinstance(val, str):
         return truncate_str(val, MAX_ATTRIBUTE_STRING_BYTES)
 
@@ -676,6 +684,7 @@ def _convert_ces_span(
 
     span_dict: Dict[str, Any] = {
         "name": span_name,
+        "trace_id": trace_id,
         "span_id": span_id,
         "parent_span_id": parent_span_id,
         "display_name": format_ces_display_name(ces_span),
@@ -861,6 +870,7 @@ def convert_to_trace_spans(
 
     root_span = {
         "name": root_span_name,
+        "trace_id": trace_id,
         "span_id": root_span_id,
         "parent_span_id": "",
         "display_name": truncate_display_name(f"Conversation: {session_id}"),
@@ -937,6 +947,7 @@ def convert_to_trace_spans(
 
         op_span: Dict[str, Any] = {
             "name": span_name,
+            "trace_id": trace_id,
             "span_id": span_id,
             "parent_span_id": root_span_id,
             "display_name": truncate_display_name(short_name),
@@ -978,6 +989,7 @@ def convert_to_trace_spans(
 
         event_span: Dict[str, Any] = {
             "name": span_name,
+            "trace_id": trace_id,
             "span_id": span_id,
             "parent_span_id": root_span_id,
             "display_name": truncate_display_name(short_name),
@@ -1023,6 +1035,7 @@ def convert_to_trace_spans(
         spans.append(
             {
                 "name": span_name,
+                "trace_id": trace_id,
                 "span_id": span_id,
                 "parent_span_id": root_span_id,
                 "display_name": truncate_display_name(action),
@@ -1143,42 +1156,92 @@ def convert_to_trace_spans(
     return spans
 
 
-def format_span_for_cloud_trace_json(span: Dict[str, Any]) -> Dict[str, Any]:
-    """Formats a normalized span dictionary into the Cloud Trace v2 REST / Protobuf JSON structure."""
-    attr_map_json: Dict[str, Any] = {}
-    for k, v in (span.get("attributes") or {}).items():
-        if isinstance(v, bool):
-            attr_map_json[k] = {"boolValue": v}
-        elif isinstance(v, int):
-            attr_map_json[k] = {"intValue": str(v)}
-        else:
-            attr_map_json[k] = {
-                "stringValue": {
-                    "value": truncate_str(str(v), MAX_ATTRIBUTE_STRING_BYTES)
-                }
-            }
+def datetime_to_unix_nano(dt: datetime) -> int:
+    """Converts a datetime to exact Unix epoch nanoseconds without float precision loss."""
+    utc_dt = dt.astimezone(timezone.utc) if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    delta = utc_dt - _UNIX_EPOCH
+    return (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
 
-    start_dt: datetime = span["start_time"]
-    end_dt: datetime = span["end_time"]
+
+def extract_trace_id_from_span(span: Dict[str, Any]) -> str:
+    """Returns the 32-hex-char trace ID from a normalized span dict."""
+    trace_id = span.get("trace_id")
+    if isinstance(trace_id, str) and trace_id:
+        return trace_id
+    match = _SPAN_NAME_TRACE_ID_RE.search(str(span.get("name", "")))
+    if match:
+        return match.group("trace_id")
+    raise ValueError(f"Span is missing a valid trace_id: {span.get('name')!r}")
+
+
+def _to_otlp_any_value_json(value: Any) -> Dict[str, Any]:
+    """Formats a primitive attribute value into an OTLP/JSON AnyValue object."""
+    if isinstance(value, bool):
+        return {"boolValue": value}
+    if isinstance(value, int):
+        return {"intValue": str(value)}
+    if isinstance(value, float) and math.isfinite(value):
+        return {"doubleValue": value}
+    return {"stringValue": truncate_str(str(value), MAX_ATTRIBUTE_STRING_BYTES)}
+
+
+def format_span_for_otlp_json(span: Dict[str, Any]) -> Dict[str, Any]:
+    """Formats a normalized span dictionary into an OTLP/JSON Span object."""
+    attrs_json: List[Dict[str, Any]] = []
+    for k, v in (span.get("attributes") or {}).items():
+        if v is None:
+            continue
+        attrs_json.append({"key": str(k), "value": _to_otlp_any_value_json(v)})
 
     result: Dict[str, Any] = {
-        "name": span["name"],
+        "traceId": extract_trace_id_from_span(span),
         "spanId": span["span_id"],
-        "displayName": {
-            "value": truncate_display_name(span["display_name"]),
-        },
-        "startTime": start_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "endTime": end_dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "name": truncate_display_name(span["display_name"]),
+        "kind": int(span.get("kind") or OTLP_SPAN_KIND_INTERNAL),
+        "startTimeUnixNano": str(datetime_to_unix_nano(span["start_time"])),
+        "endTimeUnixNano": str(datetime_to_unix_nano(span["end_time"])),
     }
     if span.get("parent_span_id"):
         result["parentSpanId"] = span["parent_span_id"]
-    if attr_map_json:
-        result["attributes"] = {"attributeMap": attr_map_json}
+    if attrs_json:
+        result["attributes"] = attrs_json
+
     status_obj = span.get("status")
     if isinstance(status_obj, dict) and status_obj.get("code"):
-        status_json: Dict[str, Any] = {"code": int(status_obj["code"])}
+        status_json: Dict[str, Any] = {"code": OTLP_STATUS_CODE_ERROR}
         msg = status_obj.get("message")
         if isinstance(msg, str) and msg:
             status_json["message"] = truncate_str(msg, MAX_STATUS_MESSAGE_BYTES)
         result["status"] = status_json
     return result
+
+
+def build_otlp_export_trace_request_json(
+    spans: List[Dict[str, Any]],
+    resource_attributes: Optional[Dict[str, Any]] = None,
+    scope_name: str = "ces-tracer",
+) -> Dict[str, Any]:
+    """Builds an OTLP/JSON ExportTraceServiceRequest payload from normalized spans."""
+    res_attrs_json: List[Dict[str, Any]] = []
+    for k, v in (resource_attributes or {}).items():
+        if v is None or v == "":
+            continue
+        res_attrs_json.append({"key": str(k), "value": _to_otlp_any_value_json(v)})
+
+    resource_obj: Dict[str, Any] = {}
+    if res_attrs_json:
+        resource_obj["attributes"] = res_attrs_json
+
+    return {
+        "resourceSpans": [
+            {
+                "resource": resource_obj,
+                "scopeSpans": [
+                    {
+                        "scope": {"name": scope_name},
+                        "spans": [format_span_for_otlp_json(s) for s in spans],
+                    }
+                ],
+            }
+        ]
+    }

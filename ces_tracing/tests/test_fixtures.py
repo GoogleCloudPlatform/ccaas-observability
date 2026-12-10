@@ -68,13 +68,17 @@ class TestConversationFixtures(unittest.TestCase):
                 paths = fixture_paths(name)
                 actual = build_expected_trace(_load(paths["conversation"]))
                 expected = _load(paths["expected"])
-                self.assertEqual(len(actual), len(expected), f"span count differs for {name}")
+                actual_spans = actual["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                expected_spans = expected["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                self.assertEqual(len(actual_spans), len(expected_spans), f"span count differs for {name}")
                 self.assertEqual(actual, expected, f"trace differs from golden output for {name}")
 
     def test_span_ids_are_unique(self):
         for name in FIXTURES:
             with self.subTest(fixture=name):
-                ids = [s["spanId"] for s in build_expected_trace(_load(fixture_paths(name)["conversation"]))]
+                req = build_expected_trace(_load(fixture_paths(name)["conversation"]))
+                spans = req["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                ids = [s["spanId"] for s in spans]
                 self.assertEqual(len(ids), len(set(ids)))
 
     def test_callback_invoked_openapi_tools_adopt_propagated_span_id(self):

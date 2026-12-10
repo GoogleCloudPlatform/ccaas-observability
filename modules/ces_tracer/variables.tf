@@ -123,6 +123,34 @@ variable "vpc_access" {
     subnet    = optional(string)
     tags      = optional(list(string))
   })
-  description = "Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (e.g., to route traffic inside a VPC-SC perimeter)."
+  description = "Optional Direct VPC Egress or Serverless VPC Access connector configuration for the Cloud Run service (e.g., to route traffic inside a VPC-SC perimeter or to an internal OTLP collector)."
+  default     = null
+}
+
+variable "otlp_endpoint" {
+  type        = string
+  description = "Optional custom OTLP/HTTP endpoint URL for trace export (base URL such as 'http://10.0.0.5:4318' or full '/v1/traces' URL). When null, defaults to Google Cloud Telemetry API ('https://telemetry.googleapis.com/v1/traces') using ADC authentication. Custom endpoints are called without authentication headers."
+  default     = null
+}
+
+variable "otlp_protocol" {
+  type        = string
+  description = "OTLP/HTTP serialization protocol: 'http/protobuf' (default) or 'http/json'."
+  default     = "http/protobuf"
+  validation {
+    condition     = contains(["http/protobuf", "http/json"], var.otlp_protocol)
+    error_message = "otlp_protocol must be either 'http/protobuf' or 'http/json'."
+  }
+}
+
+variable "otlp_insecure" {
+  type        = bool
+  description = "When true, disables TLS certificate verification when exporting to a custom HTTPS OTLP endpoint (for example, an internal VPC collector with a self-signed certificate). Ignored for Google Cloud Telemetry API endpoints."
+  default     = false
+}
+
+variable "otlp_service_name" {
+  type        = string
+  description = "Optional OpenTelemetry service.name resource attribute (OTEL_SERVICE_NAME). Defaults to var.service_name."
   default     = null
 }

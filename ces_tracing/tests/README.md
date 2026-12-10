@@ -19,7 +19,7 @@ A fixture is a pair of files in `fixtures/`:
 | File | Content |
 | :--- | :--- |
 | `conversation_<name>.json` | A scrubbed CES `GetConversation` response (the input). |
-| `expected_trace_<name>.json` | The spans `convert_to_trace_spans()` produces for it, in Cloud Trace v2 JSON, with PII redaction on (the output). |
+| `expected_trace_<name>.json` | The `ExportTraceServiceRequest` `convert_to_trace_spans()` produces for it, in OTLP/JSON, with PII redaction on (the output). |
 
 The expected trace contains the conversation-derived spans only. No Cloud Logging entries are
 supplied, so audit log, incoming call and CES response log spans are not part of it.
@@ -100,8 +100,8 @@ so the recorded `traceparent` values stay exactly as CXAS sent them.
 ### 2. Transform: `make_fixture.py`
 
 Runs the tracer's transform on `fixtures/conversation_<name>.json`, with PII redaction on (the
-service default) and no Cloud Logging entries, and writes the resulting spans to
-`fixtures/expected_trace_<name>.json` in Cloud Trace v2 JSON.
+service default) and no Cloud Logging entries, and writes the resulting trace to
+`fixtures/expected_trace_<name>.json` in OTLP/JSON (`ExportTraceServiceRequest`).
 
 Run it again to regenerate the expected trace after an intended change to `transform.py`.
 Review the diff: the file records what the transform does, not what it should do.
@@ -111,20 +111,25 @@ Review the diff: the file records what the transform does, not what it should do
 
 ### 3. Upload: `upload_fixture_trace.py`
 
-Sends `fixtures/expected_trace_<name>.json` to Cloud Trace (`traces:batchWrite`) and prints the
-trace ID. Span names are retargeted to the given project. By default all timestamps are shifted
-by one offset so the trace ends now, and a new random trace ID is used so repeated uploads do
-not pile up on one trace. Span IDs, parent links, durations and attributes are never changed.
+Sends `fixtures/expected_trace_<name>.json` over OTLP/HTTP (`application/json`) to Google Cloud
+Telemetry API (`https://telemetry.googleapis.com/v1/traces` by default) or a custom `--endpoint`
+(with optional `--insecure` to skip TLS verification for self-signed collectors) and prints the
+trace ID. Resource `gcp.project_id` is retargeted to `--project`. By default all timestamps are
+shifted by one offset so the trace ends now, and a new random trace ID is used so repeated uploads
+do not pile up on one trace. Span IDs, parent links, durations and attributes are never changed.
 
 | Option | Effect |
 | :--- | :--- |
+| `--endpoint <url>` | Custom OTLP/HTTP endpoint URL (defaults to `https://telemetry.googleapis.com/v1/traces`). |
+| `--insecure` | Disable TLS certificate verification for custom HTTPS endpoints. |
 | `--keep-times` | Upload the recorded timestamps as they are. |
 | `--keep-trace-id` | Upload under the trace ID stored in the file. |
 | `--dry-run` | Print what would be sent without calling the API. |
 | `--adc` | Authenticate with Application Default Credentials. |
 
-This writes real spans to the project. They cannot be deleted; they expire with Cloud Trace
-retention. The identity used needs `cloudtrace.traces.patch` on the project.
+This writes real spans to the target OTLP backend. When uploading to Google Cloud, spans expire
+with Cloud Trace retention and the identity used needs `telemetry.traces.write` (included in
+`roles/cloudtrace.agent` or `roles/telemetry.tracesWriter`).
 
 ## Adding a fixture to the test suite
 
