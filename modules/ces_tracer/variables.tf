@@ -154,3 +154,24 @@ variable "otlp_service_name" {
   description = "Optional OpenTelemetry service.name resource attribute (OTEL_SERVICE_NAME). Defaults to var.service_name."
   default     = null
 }
+
+variable "genai_capture_content" {
+  type        = string
+  description = "Optional OpenTelemetry GenAI content capture mode (OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT: NO_CONTENT, SPAN_ONLY, EVENT_ONLY, or SPAN_AND_EVENT). Controls recording of gen_ai.input.messages, gen_ai.output.messages, gen_ai.tool.call.arguments, and gen_ai.tool.call.result. When null, automatically defaults to SPAN_ONLY if redact_pii = false and NO_CONTENT if redact_pii = true. Content capture is always suppressed when redact_pii = true."
+  default     = null
+  validation {
+    condition = var.genai_capture_content == null || contains([
+      "NO_CONTENT",
+      "SPAN_ONLY",
+      "EVENT_ONLY",
+      "SPAN_AND_EVENT",
+    ], upper(trimspace(var.genai_capture_content)))
+    error_message = "genai_capture_content must be null or one of NO_CONTENT, SPAN_ONLY, EVENT_ONLY, or SPAN_AND_EVENT."
+  }
+}
+
+variable "genai_span_names" {
+  type        = bool
+  description = "When true (OTEL_GENAI_SPAN_NAMES=true), uses strict OpenTelemetry GenAI span names (e.g. 'invoke_agent <agent>', 'realtime_inference <model>', 'execute_tool <tool>', 'tools/call <tool>', 'user_speech') instead of human-readable CXAS names (e.g. 'OpenApiTool (<tool>)', 'LLM (<agent>)')."
+  default     = false
+}

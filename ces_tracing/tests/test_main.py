@@ -95,6 +95,7 @@ def _install_fallback_stubs_if_needed():
             STATUS_CODE_OK = 1
             STATUS_CODE_ERROR = 2
             SPAN_KIND_INTERNAL = 1
+            SPAN_KIND_CLIENT = 3
 
             def __init__(self, **kwargs):
                 self._fields = dict(kwargs)
@@ -135,8 +136,10 @@ def _install_fallback_stubs_if_needed():
 
         common_mod = sys.modules["opentelemetry.proto.common.v1.common_pb2"]
         common_mod.AnyValue = _DummyProto
+        common_mod.ArrayValue = _DummyProto
         common_mod.InstrumentationScope = _DummyProto
         common_mod.KeyValue = _DummyProto
+        common_mod.KeyValueList = _DummyProto
 
         res_mod = sys.modules["opentelemetry.proto.resource.v1.resource_pb2"]
         res_mod.Resource = _DummyProto
@@ -395,6 +398,22 @@ class TestIdempotencyGuard(unittest.TestCase):
             200, {"spans": [{"name": "Turn 1: hi"}, {"name": "Conversation: sess-1"}]}
         )
         self.assertTrue(main.trace_exists(session, "proj", "abc", "sess-1"))
+
+    def test_trace_exists_matches_root_span_id_when_otel_span_names_enabled(self):
+        from transform import hash_to_span_id
+
+        session = MagicMock()
+        root_id_hex = hash_to_span_id("sess-otel-1")
+        root_id_dec = str(int(root_id_hex, 16))
+        # Cloud Trace v1 returns spanId as a decimal uint64 string even when display name is invoke_agent
+        session.get.return_value = self._resp(
+            200, {"spans": [{"name": "invoke_agent root_agent", "spanId": root_id_dec}]}
+        )
+        self.assertTrue(main.trace_exists(session, "proj", "abc", "sess-otel-1"))
+        session.get.return_value = self._resp(
+            200, {"spans": [{"name": "invoke_agent root_agent", "spanId": root_id_hex}]}
+        )
+        self.assertTrue(main.trace_exists(session, "proj", "abc", "sess-otel-1"))
 
     def test_trace_exists_false_when_root_span_missing(self):
         session = MagicMock()
@@ -770,6 +789,54 @@ class TestOtlpExport(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "ok")
         mock_exists.assert_not_called()
         mock_write.assert_called_once()
+
+    def test_to_otlp_any_value_handles_nested_lists_and_dicts(self):
+        any_val = main._to_otlp_any_value(
+            {"messages": [{"role": "user", "score": 0.5, "ok": True, "empty": None}]}
+        )
+        self.assertIsNotNone(any_val)
+        # Works with both real opentelemetry-proto and fallback _DummyProto
+        if hasattr(any_val, "kvlist_value"):
+            kv_list = any_val.kvlist_value.values
+            self.assertEqual(len(kv_list), 1)
+            self.assertEqual(kv_list[0].key, "messages")
+            arr_vals = kv_list[0].value.array_value.values
+            self.assertEqual(len(arr_vals), 1)
+            nested = {kv.key: kv.value for kv in arr_vals[0].kvlist_value.values}
+            self.assertEqual(nested["role"].string_value, "user")
+            self.assertEqual(nested["score"].double_value, 0.5)
+            self.assertTrue(nested["ok"].bool_value)
+
+    def test_write_trace_spans_includes_main_agent_resource_attributes(self):
+        mock_plain_session = MagicMock()
+        resp = MagicMock(status_code=200, content=b"{}", text="{}")
+        resp.json.return_value = {}
+        mock_plain_session.post.return_value = resp
+
+        with patch.object(main, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://10.0.0.5:4318"), \
+                patch.object(main, "OTEL_EXPORTER_OTLP_PROTOCOL", "http/json"), \
+                patch("main.get_otlp_session", return_value=mock_plain_session):
+            self.assertTrue(
+                main.write_trace_spans(
+                    "my-proj",
+                    [self._sample_span()],
+                    extra_resource_attributes={
+                        "gen_ai.main_agent.id": "projects/p/locations/eu/apps/app1/agents/root_agent",
+                        "gen_ai.main_agent.name": "root_agent",
+                    },
+                )
+            )
+        sent = json.loads(mock_plain_session.post.call_args.kwargs["data"].decode("utf-8"))
+        res_map = {
+            kv["key"]: kv["value"]
+            for kv in sent["resourceSpans"][0]["resource"]["attributes"]
+        }
+        self.assertEqual(
+            res_map["gen_ai.main_agent.id"],
+            {"stringValue": "projects/p/locations/eu/apps/app1/agents/root_agent"},
+        )
+        self.assertEqual(res_map["gen_ai.main_agent.name"], {"stringValue": "root_agent"})
 
 
 if __name__ == "__main__":

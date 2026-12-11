@@ -185,6 +185,12 @@ variable "ces_tracer" {
 
     # Optional OpenTelemetry service.name resource attribute (defaults to service_name).
     otlp_service_name = optional(string)
+
+    # Optional OpenTelemetry GenAI content capture mode (NO_CONTENT, SPAN_ONLY, EVENT_ONLY, SPAN_AND_EVENT). Defaults to SPAN_ONLY when redact_pii = false; always suppressed when redact_pii = true.
+    genai_capture_content = optional(string)
+
+    # Use strict OpenTelemetry GenAI span names (OTEL_GENAI_SPAN_NAMES) instead of human-readable CXAS span names.
+    genai_span_names = optional(bool, false)
   })
   default     = {}
   description = "Configuration settings for the CXAS Tracer service."

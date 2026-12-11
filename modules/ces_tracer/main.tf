@@ -169,6 +169,16 @@ resource "google_cloud_run_v2_service" "ces_tracer" {
       }
 
       env {
+        name  = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT"
+        value = var.genai_capture_content == null ? "" : var.genai_capture_content
+      }
+
+      env {
+        name  = "OTEL_GENAI_SPAN_NAMES"
+        value = tostring(var.genai_span_names)
+      }
+
+      env {
         name = "APP_CONFIGS"
         value = jsonencode([
           for cfg in var.app_configs : {

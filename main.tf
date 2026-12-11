@@ -101,4 +101,6 @@ module "ces_tracer" {
   otlp_protocol           = var.ces_tracer.otlp_protocol
   otlp_insecure           = var.ces_tracer.otlp_insecure
   otlp_service_name       = var.ces_tracer.otlp_service_name
+  genai_capture_content   = var.ces_tracer.genai_capture_content
+  genai_span_names        = var.ces_tracer.genai_span_names
 }
