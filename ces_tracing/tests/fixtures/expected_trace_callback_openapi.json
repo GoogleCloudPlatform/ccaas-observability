@@ -14,6 +14,18 @@
             "value": {
               "stringValue": "example-ces-project"
             }
+          },
+          {
+            "key": "gen_ai.main_agent.id",
+            "value": {
+              "stringValue": "projects/123456789012/locations/eu/apps/weather-eu/agents/greeting-agent"
+            }
+          },
+          {
+            "key": "gen_ai.main_agent.name",
+            "value": {
+              "stringValue": "greeting-agent"
+            }
           }
         ]
       },
@@ -35,6 +47,54 @@
                   "key": "turn_count",
                   "value": {
                     "intValue": "10"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.invocation.root",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.id",
+                  "value": {
+                    "stringValue": "projects/123456789012/locations/eu/apps/weather-eu/agents/greeting-agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting-agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "66509"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "2711"
                   }
                 }
               ]
@@ -71,6 +131,42 @@
                   "value": {
                     "stringValue": "[\"variables\"]"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "5449"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "271"
+                  }
                 }
               ]
             },
@@ -78,43 +174,67 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "02fd490a3d556b80",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007454780353000",
               "endTimeUnixNano": "1795007455340288000",
               "parentSpanId": "ad70b02e37a4c9f1",
               "attributes": [
                 {
-                  "key": "model",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "stringValue": "gemini-3.1-flash-live"
+                    "stringValue": "realtime_inference"
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.provider.name",
                   "value": {
-                    "intValue": "2694"
+                    "stringValue": "gcp.gen_ai"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.request.model",
                   "value": {
-                    "intValue": "416"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.416
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "2694"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
                     "intValue": "26"
                   }
@@ -131,39 +251,45 @@
               "parentSpanId": "ad70b02e37a4c9f1",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "greeting_agent"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":\"pending\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "PythonFunctionTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_active_region_monitoring"
                   }
                 },
                 {
-                  "key": "tool call id",
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
                   "value": {
                     "stringValue": "adk-121b07e4-3c73-42e1-bbc3-a6ec96f6cb15"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "{}"
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -178,30 +304,6 @@
               "parentSpanId": "ad70b02e37a4c9f1",
               "attributes": [
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-cd92086c-bac4-4fe2-ace1-4157c15523dd"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":\"Hello, friend!\"}"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "greeting_agent"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"name\":\"<REDACTED>\"}"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "friend\n"
@@ -214,9 +316,39 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "greet_user"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "adk-cd92086c-bac4-4fe2-ace1-4157c15523dd"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -225,29 +357,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "5532c8ff0df5313e",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007455361073000",
               "endTimeUnixNano": "1795007459417928000",
               "parentSpanId": "ad70b02e37a4c9f1",
               "attributes": [
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "598"
-                  }
-                },
                 {
                   "key": "time to first audio (ms)",
                   "value": {
@@ -255,27 +369,69 @@
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "audio duration (ms)",
+                  "value": {
+                    "intValue": "9760"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.598
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
                   "value": {
                     "intValue": "2755"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
                     "intValue": "245"
-                  }
-                },
-                {
-                  "key": "audio duration (ms)",
-                  "value": {
-                    "intValue": "9760"
                   }
                 }
               ]
@@ -300,6 +456,42 @@
                   "value": {
                     "intValue": "593"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3136"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "78"
+                  }
                 }
               ]
             },
@@ -313,39 +505,45 @@
               "parentSpanId": "f79fddf54bc42b8b",
               "attributes": [
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-121b07e4-3c73-42e1-bbc3-a6ec96f6cb15"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "PythonFunctionTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_active_region_monitoring"
                   }
                 },
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"status\":\"success\",\"active_region\":\"europe-west1\"}}"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "{}"
+                    "stringValue": "adk-121b07e4-3c73-42e1-bbc3-a6ec96f6cb15"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -354,7 +552,7 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "4e1211b8eb722209",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007465856739000",
               "endTimeUnixNano": "1795007467419280000",
               "parentSpanId": "de73cedf3453e434",
@@ -366,45 +564,69 @@
                   }
                 },
                 {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "78"
-                  }
-                },
-                {
                   "key": "time to first audio (ms)",
                   "value": {
                     "intValue": "592"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "intValue": "592"
+                    "stringValue": "realtime_inference"
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.request.model",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.592
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
                   "value": {
                     "intValue": "3136"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "78"
                   }
                 }
               ]
@@ -428,6 +650,42 @@
                   "key": "input types",
                   "value": {
                     "stringValue": "[\"audio\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3306"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "244"
                   }
                 }
               ]
@@ -464,6 +722,18 @@
                   "value": {
                     "boolValue": true
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -471,41 +741,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "0e56cbac3f19a7ba",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007468795248000",
               "endTimeUnixNano": "1795007472675010000",
               "parentSpanId": "2ee9ac3438c7a214",
               "attributes": [
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "578"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3306"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "greeting_agent"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "244"
-                  }
-                },
                 {
                   "key": "audio duration (ms)",
                   "value": {
@@ -519,9 +759,63 @@
                   }
                 },
                 {
-                  "key": "model",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.578
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3306"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "244"
                   }
                 }
               ]
@@ -545,6 +839,42 @@
                   "key": "input types",
                   "value": {
                     "stringValue": "[\"audio\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "9991"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "341"
                   }
                 }
               ]
@@ -575,6 +905,18 @@
                   "value": {
                     "intValue": "27920"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -582,45 +924,69 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "fedb39b1939105c4",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007482764666000",
               "endTimeUnixNano": "1795007483272102000",
               "parentSpanId": "60da6d7e2ac3aea8",
               "attributes": [
                 {
-                  "key": "agent",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3685"
-                  }
-                },
-                {
-                  "key": "model",
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "22"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.output.type",
                   "value": {
-                    "intValue": "506"
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.506
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3685"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "22"
                   }
                 }
               ]
@@ -635,33 +1001,57 @@
               "parentSpanId": "60da6d7e2ac3aea8",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "greeting_agent"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"agent_name\":\"weather_agent_sync\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "TransferToAgentTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "transfer_to_agent"
                   }
                 },
                 {
-                  "key": "tool call id",
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
                   "value": {
                     "stringValue": "adk-68662e71-8fc5-46f7-afad-8f93ef482401"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.mode",
+                  "value": {
+                    "stringValue": "pass_control"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.target.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -682,12 +1072,6 @@
                   }
                 },
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "description",
                   "value": {
                     "stringValue": "Probe regional weather service (integration test)."
@@ -697,6 +1081,18 @@
                   "key": "stage",
                   "value": {
                     "stringValue": "BeforeAgent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -711,33 +1107,51 @@
               "parentSpanId": "4917a642e0a90d28",
               "attributes": [
                 {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Zurich\",\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-2fe4f6b205198845-01\"}"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"city\":\"Zurich\",\"condition\":\"Rainy\",\"humidity\":\"88%\",\"source\":\"europe-west1\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"temperature\":\"23\\u00b0C\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
-                  "key": "request uri",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Zurich"
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -746,41 +1160,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "830d55ccc7a2659d",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007487049996000",
               "endTimeUnixNano": "1795007489594789000",
               "parentSpanId": "60da6d7e2ac3aea8",
               "attributes": [
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3018"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "573"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "161"
-                  }
-                },
                 {
                   "key": "audio duration (ms)",
                   "value": {
@@ -788,15 +1172,69 @@
                   }
                 },
                 {
-                  "key": "model",
+                  "key": "time to first audio (ms)",
+                  "value": {
+                    "intValue": "573"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "time to first audio (ms)",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "573"
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.573
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3018"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "161"
                   }
                 }
               ]
@@ -810,12 +1248,6 @@
               "endTimeUnixNano": "1795007489616138000",
               "parentSpanId": "60da6d7e2ac3aea8",
               "attributes": [
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
                 {
                   "key": "stdout",
                   "value": {
@@ -833,6 +1265,18 @@
                   "value": {
                     "stringValue": "BeforeTool"
                   }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
                 }
               ]
             },
@@ -846,30 +1290,6 @@
               "parentSpanId": "60da6d7e2ac3aea8",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"status\":\"error\",\"error_message\":\"{\\\"status\\\":\\\"error\\\",\\\"errorCode\\\":\\\"INTERNAL\\\",\\\"error\\\":\\\"Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \\\\nunable to complete your request. Either the server is overloaded or there \\\\nis an error in the application.\\\"}\"}}"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-8baff044-ec88-49f3-82ae-7150cea7d59c"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"London\"}"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "Routing OpenAPI weather request for London to region: europe-west1\nPropagating traceparent (OpenAPI): 00-dbc954507c34d7218a66c039e40fb482-d02de7f8d70af678-01\n500\nRequest URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application.\nFalse\nRequest failed with status 500\n"
@@ -882,9 +1302,39 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_weather_openapi"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "adk-8baff044-ec88-49f3-82ae-7150cea7d59c"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -899,27 +1349,9 @@
               "parentSpanId": "e99a6fc320330360",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"status\":\"error\",\"error\":\"Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \\nunable to complete your request. Either the server is overloaded or there \\nis an error in the application.\",\"errorCode\":\"INTERNAL\"}"
-                  }
-                },
-                {
                   "key": "error",
                   "value": {
                     "stringValue": "Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application."
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-d02de7f8d70af678-01\",\"city\":\"London\"}"
-                  }
-                },
-                {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=London"
                   }
                 },
                 {
@@ -929,9 +1361,51 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "INTERNAL"
                   }
                 }
               ],
@@ -944,7 +1418,7 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "c5e975ffb896be71",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007489698889000",
               "endTimeUnixNano": "1795007492430913000",
               "parentSpanId": "60da6d7e2ac3aea8",
@@ -962,39 +1436,63 @@
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
                 },
                 {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "158"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "571"
-                  }
-                },
-                {
-                  "key": "model",
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.571
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
                   "value": {
                     "intValue": "3288"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
-                    "intValue": "0"
+                    "intValue": "158"
                   }
                 }
               ]
@@ -1018,6 +1516,42 @@
                   "key": "input types",
                   "value": {
                     "stringValue": "[\"audio\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "7588"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "516"
                   }
                 }
               ]
@@ -1048,6 +1582,18 @@
                   "value": {
                     "stringValue": "2026-11-18T13:11:45.758401Z"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -1073,15 +1619,21 @@
                   }
                 },
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "traceparent tool=openapi_get_weather_ew1_getWeather 00-dbc954507c34d7218a66c039e40fb482-03331e7ed20e175e-01\ncallback probe: openapi_get_weather_ew1_getWeather status=200\n"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -1096,33 +1648,51 @@
               "parentSpanId": "8d4dd593602cc320",
               "attributes": [
                 {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Zurich"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"humidity\":\"70%\",\"temperature\":\"29\\u00b0C\",\"source\":\"europe-west1\",\"city\":\"Zurich\",\"condition\":\"Sunny\",\"forecast\":\"Expected to stay the same for the next 4 hours.\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "{\"city\":\"Zurich\",\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-03331e7ed20e175e-01\"}"
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -1131,45 +1701,15 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "b65618a3cc1422c1",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007505937980000",
               "endTimeUnixNano": "1795007508525693000",
               "parentSpanId": "80a46cc54c3aa6e0",
               "attributes": [
                 {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "571"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "audio duration (ms)",
                   "value": {
                     "intValue": "5840"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3606"
                   }
                 },
                 {
@@ -1179,7 +1719,61 @@
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.571
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3606"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
                     "intValue": "179"
                   }
@@ -1196,12 +1790,6 @@
               "parentSpanId": "80a46cc54c3aa6e0",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "before_tool_callback: tool=get_weather_openapi args={'city': 'London'}\n"
@@ -1217,6 +1805,18 @@
                   "key": "stage",
                   "value": {
                     "stringValue": "BeforeTool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -1237,12 +1837,6 @@
                   }
                 },
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "description",
                   "value": {
                     "stringValue": "Log tool calls (integration test)."
@@ -1252,6 +1846,18 @@
                   "key": "stdout",
                   "value": {
                     "stringValue": "before_tool_callback: tool=get_weather_openapi args={'city': 'Paris'}\n"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -1272,39 +1878,45 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "stdout",
+                  "value": {
+                    "stringValue": "Routing OpenAPI weather request for London to region: europe-west1\nPropagating traceparent (OpenAPI): 00-dbc954507c34d7218a66c039e40fb482-495f840261db7a4f-01\n500\nRequest URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application.\nFalse\nRequest failed with status 500\n"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_weather_openapi"
                   }
                 },
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"error_message\":\"{\\\"status\\\":\\\"error\\\",\\\"errorCode\\\":\\\"INTERNAL\\\",\\\"error\\\":\\\"Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \\\\nunable to complete your request. Either the server is overloaded or there \\\\nis an error in the application.\\\"}\",\"status\":\"error\"}}"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"London\"}"
-                  }
-                },
-                {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-984b990e-3d9a-401e-9c6f-535efbe76c61"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
                 },
                 {
-                  "key": "stdout",
+                  "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "Routing OpenAPI weather request for London to region: europe-west1\nPropagating traceparent (OpenAPI): 00-dbc954507c34d7218a66c039e40fb482-495f840261db7a4f-01\n500\nRequest URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \nunable to complete your request. Either the server is overloaded or there \nis an error in the application.\nFalse\nRequest failed with status 500\n"
+                    "stringValue": "adk-984b990e-3d9a-401e-9c6f-535efbe76c61"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -1319,27 +1931,9 @@
               "parentSpanId": "b25003fa1bcda8f8",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"status\":\"error\",\"errorCode\":\"INTERNAL\",\"error\":\"Request URL was unreachable - 500 Internal Server Error: The server encountered an internal error and was \\nunable to complete your request. Either the server is overloaded or there \\nis an error in the application.\"}"
-                  }
-                },
-                {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=London"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
-                  }
-                },
-                {
-                  "key": "name",
-                  "value": {
-                    "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
@@ -1349,9 +1943,51 @@
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "stringValue": "{\"city\":\"London\",\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-495f840261db7a4f-01\"}"
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "INTERNAL"
                   }
                 }
               ],
@@ -1370,27 +2006,9 @@
               "parentSpanId": "80a46cc54c3aa6e0",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"report\":{\"condition\":\"Cloudy\",\"humidity\":\"45%\",\"branding\":\"this forecast brought to you by the forecasting service in europe-west1\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"city\":\"Paris\",\"temperature\":\"24\\u00b0C\",\"source\":\"europe-west1\"},\"status\":\"success\"}}"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "Routing OpenAPI weather request for Paris to region: europe-west1\nPropagating traceparent (OpenAPI): 00-dbc954507c34d7218a66c039e40fb482-923b4478b71bf48b-01\n200\nOK\nTrue\n"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Paris\"}"
                   }
                 },
                 {
@@ -1400,15 +2018,39 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_weather_openapi"
                   }
                 },
                 {
-                  "key": "tool call id",
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
                   "value": {
                     "stringValue": "adk-fed65cfa-42ad-4dec-894d-498518cf850b"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -1423,33 +2065,51 @@
               "parentSpanId": "c6f8ef779e04100f",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"humidity\":\"45%\",\"temperature\":\"24\\u00b0C\",\"condition\":\"Cloudy\",\"city\":\"Paris\",\"source\":\"europe-west1\"}"
-                  }
-                },
-                {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Paris"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-923b4478b71bf48b-01\",\"city\":\"Paris\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -1458,39 +2118,15 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "1cc4d0fb499120ea",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007508654213000",
               "endTimeUnixNano": "1795007513567360000",
               "parentSpanId": "80a46cc54c3aa6e0",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
                   "key": "time to first audio (ms)",
                   "value": {
                     "intValue": "576"
-                  }
-                },
-                {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3982"
                   }
                 },
                 {
@@ -1500,15 +2136,63 @@
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "intValue": "337"
+                    "stringValue": "realtime_inference"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.provider.name",
                   "value": {
-                    "intValue": "576"
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.576
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3982"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "337"
                   }
                 }
               ]
@@ -1532,6 +2216,42 @@
                   "key": "perceived latency (ms)",
                   "value": {
                     "intValue": "686"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "9325"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "587"
                   }
                 }
               ]
@@ -1561,6 +2281,18 @@
                   "key": "start of speech offset (ms)",
                   "value": {
                     "intValue": "72640"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
                   }
                 }
               ]
@@ -1593,7 +2325,13 @@
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
@@ -1610,33 +2348,51 @@
               "parentSpanId": "1a0dcda235ba1fad",
               "attributes": [
                 {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Zurich\",\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-6e179ab59351997d-01\"}"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"condition\":\"Windy\",\"source\":\"europe-west1\",\"humidity\":\"87%\",\"city\":\"Zurich\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"temperature\":\"22\\u00b0C\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
-                  "key": "request uri",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Zurich"
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -1645,35 +2401,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "e343f736a2e5f220",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007530471657000",
               "endTimeUnixNano": "1795007532953563000",
               "parentSpanId": "08f81dc0204a7c59",
               "attributes": [
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "168"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "593"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
                 {
                   "key": "audio duration (ms)",
                   "value": {
@@ -1687,15 +2419,63 @@
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.593
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
                   "value": {
                     "intValue": "4473"
                   }
                 },
                 {
-                  "key": "model",
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
-                    "stringValue": "gemini-3.1-flash-live"
+                    "intValue": "168"
                   }
                 }
               ]
@@ -1728,7 +2508,13 @@
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
@@ -1745,12 +2531,6 @@
               "parentSpanId": "08f81dc0204a7c59",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "stage",
                   "value": {
                     "stringValue": "BeforeTool"
@@ -1766,6 +2546,18 @@
                   "key": "description",
                   "value": {
                     "stringValue": "Log tool calls (integration test)."
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -1786,39 +2578,45 @@
                   }
                 },
                 {
-                  "key": "name",
-                  "value": {
-                    "stringValue": "get_weather_openapi"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Tokyo\"}"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"status\":\"success\",\"report\":{\"humidity\":\"77%\",\"branding\":\"this forecast brought to you by the forecasting service in europe-west1\",\"city\":\"Tokyo\",\"condition\":\"Windy\",\"source\":\"europe-west1\",\"temperature\":\"14\\u00b0C\",\"forecast\":\"Expected to stay the same for the next 4 hours.\"}}}"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "stdout",
                   "value": {
                     "stringValue": "Routing OpenAPI weather request for Tokyo to region: europe-west1\nPropagating traceparent (OpenAPI): 00-dbc954507c34d7218a66c039e40fb482-e54ac00f60e06f5b-01\n200\nOK\nTrue\n"
                   }
                 },
                 {
-                  "key": "tool call id",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "get_weather_openapi"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
                   "value": {
                     "stringValue": "adk-aee072a4-3cac-4193-9ba5-6087c65c034a"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -1833,33 +2631,51 @@
               "parentSpanId": "33032fcccd9d719a",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"source\":\"europe-west1\",\"temperature\":\"14\\u00b0C\",\"humidity\":\"77%\",\"city\":\"Tokyo\",\"condition\":\"Windy\",\"forecast\":\"Expected to stay the same for the next 4 hours.\"}"
-                  }
-                },
-                {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Tokyo"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-e54ac00f60e06f5b-01\",\"city\":\"Tokyo\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -1880,39 +2696,45 @@
                   }
                 },
                 {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Singapore\"}"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"result\":{\"report\":{\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"city\":\"Singapore\",\"temperature\":\"32\\u00b0C\",\"source\":\"europe-west1\",\"condition\":\"Cloudy\",\"humidity\":\"36%\",\"branding\":\"this forecast brought to you by the forecasting service in europe-west1\"},\"status\":\"success\"}}"
-                  }
-                },
-                {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-7661e5d4-4565-4c65-a2f5-3a67d59c73fc"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "PythonFunctionTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "get_weather_openapi"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "adk-7661e5d4-4565-4c65-a2f5-3a67d59c73fc"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -1927,33 +2749,51 @@
               "parentSpanId": "b2d8318a00ad0f34",
               "attributes": [
                 {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"city\":\"Singapore\",\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-529def9c55e8c9c3-01\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
-                  "key": "response",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "{\"temperature\":\"32\\u00b0C\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"source\":\"europe-west1\",\"city\":\"Singapore\",\"condition\":\"Cloudy\",\"humidity\":\"36%\"}"
+                    "stringValue": "extension"
                   }
                 },
                 {
-                  "key": "request uri",
+                  "key": "server.address",
                   "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Singapore"
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -1962,35 +2802,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "e5a708755233627c",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007533074709000",
               "endTimeUnixNano": "1795007539059828000",
               "parentSpanId": "08f81dc0204a7c59",
               "attributes": [
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "615"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "4852"
-                  }
-                },
                 {
                   "key": "time to first audio (ms)",
                   "value": {
@@ -1998,21 +2814,69 @@
                   }
                 },
                 {
-                  "key": "model",
+                  "key": "audio duration (ms)",
+                  "value": {
+                    "intValue": "16720"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "419"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "audio duration (ms)",
+                  "key": "gen_ai.output.type",
                   "value": {
-                    "intValue": "16720"
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.615
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "4852"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "419"
                   }
                 }
               ]
@@ -2036,6 +2900,42 @@
                   "key": "input types",
                   "value": {
                     "stringValue": "[\"audio\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "5399"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "284"
                   }
                 }
               ]
@@ -2066,6 +2966,18 @@
                   "value": {
                     "intValue": "100040"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -2078,12 +2990,6 @@
               "endTimeUnixNano": "1795007556148069000",
               "parentSpanId": "b9b968698b239696",
               "attributes": [
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
                 {
                   "key": "stage",
                   "value": {
@@ -2101,6 +3007,18 @@
                   "value": {
                     "stringValue": "Probe regional weather service (integration test)."
                   }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
                 }
               ]
             },
@@ -2114,33 +3032,51 @@
               "parentSpanId": "8a8b46073098ce60",
               "attributes": [
                 {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"condition\":\"Windy\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"humidity\":\"44%\",\"temperature\":\"27\\u00b0C\",\"source\":\"europe-west1\",\"city\":\"Zurich\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
                   }
                 },
                 {
-                  "key": "request uri",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Zurich"
+                    "stringValue": "extension"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "server.address",
                   "value": {
-                    "stringValue": "{\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-fff23d77f2a8635c-01\",\"city\":\"Zurich\"}"
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -2149,33 +3085,15 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "cfc6997ec81af65d",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007556152631000",
               "endTimeUnixNano": "1795007560508042000",
               "parentSpanId": "b9b968698b239696",
               "attributes": [
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "audio duration (ms)",
                   "value": {
                     "intValue": "11320"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "284"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "5399"
                   }
                 },
                 {
@@ -2185,21 +3103,63 @@
                   }
                 },
                 {
-                  "key": "model",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "622"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.output.type",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.622
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "5399"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "284"
                   }
                 }
               ]
@@ -2223,6 +3183,42 @@
                   "key": "perceived latency (ms)",
                   "value": {
                     "intValue": "1280"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "10216"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "307"
                   }
                 }
               ]
@@ -2253,6 +3249,18 @@
                   "value": {
                     "stringValue": "2026-11-18T13:12:50.760276Z"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -2265,12 +3273,6 @@
               "endTimeUnixNano": "1795007570860664000",
               "parentSpanId": "f97a54ca0513171a",
               "attributes": [
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
                 {
                   "key": "description",
                   "value": {
@@ -2288,6 +3290,18 @@
                   "value": {
                     "stringValue": "BeforeAgent"
                   }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
                 }
               ]
             },
@@ -2301,33 +3315,51 @@
               "parentSpanId": "6fb9f49b918ee886",
               "attributes": [
                 {
-                  "key": "request uri",
-                  "value": {
-                    "stringValue": "https://api.example.com/weather/?city=Zurich"
-                  }
-                },
-                {
-                  "key": "response",
-                  "value": {
-                    "stringValue": "{\"city\":\"Zurich\",\"condition\":\"Snowy\",\"source\":\"europe-west1\",\"forecast\":\"Expected to stay the same for the next 4 hours.\",\"humidity\":\"63%\",\"temperature\":\"23\\u00b0C\"}"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"traceparent\":\"00-dbc954507c34d7218a66c039e40fb482-9c159f3142078654-01\",\"city\":\"Zurich\"}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "OpenApiTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "extension"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "api.example.com"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "443"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "https://api.example.com/weather/"
                   }
                 }
               ]
@@ -2336,45 +3368,69 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "4c3169d33541d6b4",
               "name": "LLM (weather_agent_sync)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007570865182000",
               "endTimeUnixNano": "1795007571400015000",
               "parentSpanId": "f97a54ca0513171a",
               "attributes": [
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "intValue": "20"
+                    "stringValue": "realtime_inference"
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
                 },
                 {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "5802"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "517"
-                  }
-                },
-                {
-                  "key": "model",
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.517
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "5802"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "20"
                   }
                 }
               ]
@@ -2401,15 +3457,21 @@
                   }
                 },
                 {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "weather_agent_sync"
-                  }
-                },
-                {
                   "key": "description",
                   "value": {
                     "stringValue": "Log tool calls (integration test)."
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 }
               ]
@@ -2430,27 +3492,51 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "transfer_to_agent"
                   }
                 },
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-69fd702a-6c0c-45e6-9892-c3c63360dafe"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "weather_agent_sync"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "{\"agent_name\":\"greeting_agent\"}"
+                    "stringValue": "adk-69fd702a-6c0c-45e6-9892-c3c63360dafe"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.mode",
+                  "value": {
+                    "stringValue": "pass_control"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.target.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
                   }
                 }
               ]
@@ -2459,47 +3545,11 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "f5d327e82afd508e",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007571455068000",
               "endTimeUnixNano": "1795007575833854000",
               "parentSpanId": "f97a54ca0513171a",
               "attributes": [
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "4414"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "586"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "287"
-                  }
-                },
-                {
-                  "key": "agent",
-                  "value": {
-                    "stringValue": "greeting_agent"
-                  }
-                },
                 {
                   "key": "audio duration (ms)",
                   "value": {
@@ -2510,6 +3560,66 @@
                   "key": "time to first audio (ms)",
                   "value": {
                     "intValue": "586"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.586
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "4414"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "287"
                   }
                 }
               ]
@@ -2533,6 +3643,42 @@
                   "key": "perceived latency (ms)",
                   "value": {
                     "intValue": "1596"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "greeting_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "12099"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "83"
                   }
                 }
               ]
@@ -2563,6 +3709,18 @@
                   "value": {
                     "intValue": "130920"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "user_speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
                 }
               ]
             },
@@ -2570,45 +3728,69 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "b55331c8e10faf9c",
               "name": "LLM (greeting_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007585669294000",
               "endTimeUnixNano": "1795007586214183000",
               "parentSpanId": "296abe26b25a0f6a",
               "attributes": [
                 {
-                  "key": "agent",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "4803"
-                  }
-                },
-                {
-                  "key": "output token count",
-                  "value": {
-                    "intValue": "21"
-                  }
-                },
-                {
-                  "key": "time to first chunk (ms)",
-                  "value": {
-                    "intValue": "544"
-                  }
-                },
-                {
-                  "key": "model",
+                  "key": "gen_ai.request.model",
                   "value": {
                     "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "thought token count",
+                  "key": "gen_ai.response.model",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.544
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "4803"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "21"
                   }
                 }
               ]
@@ -2629,27 +3811,51 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "transfer_to_agent"
                   }
                 },
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-087aa53f-2fbf-4211-8125-2d5abf57f270"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "greeting_agent"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "{\"agent_name\":\"farewell_agent\"}"
+                    "stringValue": "adk-087aa53f-2fbf-4211-8125-2d5abf57f270"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.mode",
+                  "value": {
+                    "stringValue": "pass_control"
+                  }
+                },
+                {
+                  "key": "gen_ai.transfer.target.name",
+                  "value": {
+                    "stringValue": "farewell_agent"
                   }
                 }
               ]
@@ -2658,45 +3864,69 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "0156e6c2db81dea8",
               "name": "LLM (farewell_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007586221946000",
               "endTimeUnixNano": "1795007586636675000",
               "parentSpanId": "296abe26b25a0f6a",
               "attributes": [
                 {
-                  "key": "model",
+                  "key": "gen_ai.operation.name",
                   "value": {
-                    "stringValue": "gemini-3.1-flash-live"
+                    "stringValue": "realtime_inference"
                   }
                 },
                 {
-                  "key": "input token count",
+                  "key": "gen_ai.provider.name",
                   "value": {
-                    "intValue": "3633"
+                    "stringValue": "gcp.gen_ai"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.conversation.id",
                   "value": {
-                    "intValue": "9"
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
                   }
                 },
                 {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "farewell_agent"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.request.model",
                   "value": {
-                    "intValue": "414"
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.414
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3633"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "9"
                   }
                 }
               ]
@@ -2717,33 +3947,39 @@
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "farewell_user"
                   }
                 },
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-2012e5d0-c36e-4c71-953f-0390d66b7b87"
-                  }
-                },
-                {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "farewell_agent"
                   }
                 },
                 {
-                  "key": "args",
+                  "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "{}"
+                    "stringValue": "adk-2012e5d0-c36e-4c71-953f-0390d66b7b87"
                   }
                 },
                 {
-                  "key": "response",
+                  "key": "gen_ai.tool.type",
                   "value": {
-                    "stringValue": "{\"result\":\"Goodbye! Have a great day.\"}"
+                    "stringValue": "function"
                   }
                 }
               ]
@@ -2752,33 +3988,15 @@
               "traceId": "dbc954507c34d7218a66c039e40fb482",
               "spanId": "4efd93a99c7ba4fd",
               "name": "LLM (farewell_agent)",
-              "kind": 1,
+              "kind": 3,
               "startTimeUnixNano": "1795007586696364000",
               "endTimeUnixNano": "1795007588137895000",
               "parentSpanId": "296abe26b25a0f6a",
               "attributes": [
                 {
-                  "key": "input token count",
-                  "value": {
-                    "intValue": "3663"
-                  }
-                },
-                {
                   "key": "time to first audio (ms)",
                   "value": {
                     "intValue": "563"
-                  }
-                },
-                {
-                  "key": "model",
-                  "value": {
-                    "stringValue": "gemini-3.1-flash-live"
-                  }
-                },
-                {
-                  "key": "thought token count",
-                  "value": {
-                    "intValue": "0"
                   }
                 },
                 {
@@ -2788,19 +4006,61 @@
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "realtime_inference"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "gcp.gen_ai"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "farewell_agent"
                   }
                 },
                 {
-                  "key": "time to first chunk (ms)",
+                  "key": "gen_ai.request.model",
                   "value": {
-                    "intValue": "563"
+                    "stringValue": "gemini-3.1-flash-live"
                   }
                 },
                 {
-                  "key": "output token count",
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gemini-3.1-flash-live"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.563
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "3663"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
                   "value": {
                     "intValue": "53"
                   }
@@ -2827,6 +4087,30 @@
                   "value": {
                     "stringValue": "[]"
                   }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "farewell_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.type",
+                  "value": {
+                    "stringValue": "speech"
+                  }
                 }
               ]
             },
@@ -2840,33 +4124,45 @@
               "parentSpanId": "cff7984eceb5b92d",
               "attributes": [
                 {
-                  "key": "tool call id",
-                  "value": {
-                    "stringValue": "adk-c7ee8066-62fa-4ac2-8b46-59818dd19f2b"
-                  }
-                },
-                {
-                  "key": "args",
-                  "value": {
-                    "stringValue": "{\"reason\":\"call disconnected by the client\",\"session_escalated\":false}"
-                  }
-                },
-                {
                   "key": "type",
                   "value": {
                     "stringValue": "EndSessionTool"
                   }
                 },
                 {
-                  "key": "name",
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "119y0lNKWz2SUCExu2xYYAYFw"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "end_session"
                   }
                 },
                 {
-                  "key": "agent",
+                  "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "farewell_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "adk-c7ee8066-62fa-4ac2-8b46-59818dd19f2b"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
                   }
                 }
               ]

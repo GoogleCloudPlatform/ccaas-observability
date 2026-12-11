@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Transformation logic for converting CES conversations and logs into Cloud Trace spans."""
+"""Transformation logic for converting CES conversations and logs into OTLP trace spans."""
 
 import base64
 from datetime import datetime, timedelta, timezone
@@ -22,6 +22,7 @@ import logging
 import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 logger = logging.getLogger("ces_tracer_transform")
 
@@ -29,9 +30,12 @@ logger = logging.getLogger("ces_tracer_transform")
 MAX_DISPLAY_NAME_BYTES = 1024
 MAX_ATTRIBUTE_STRING_BYTES = 16384
 MAX_STATUS_MESSAGE_BYTES = 4096
+MAX_ANY_VALUE_DEPTH = 10
+MAX_ANY_VALUE_ITEMS = 200
 
 # OTLP SpanKind and StatusCode enum values (opentelemetry.proto.trace.v1)
 OTLP_SPAN_KIND_INTERNAL = 1
+OTLP_SPAN_KIND_CLIENT = 3
 OTLP_STATUS_CODE_ERROR = 2
 
 _UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -57,6 +61,70 @@ GRPC_STATUS_CODES = {
     "DATA_LOSS": 15,
     "UNAUTHENTICATED": 16,
 }
+GRPC_STATUS_NAMES = {code: name for name, code in GRPC_STATUS_CODES.items()}
+
+# Mapping from CES tool 'type' values to OTel GenAI gen_ai.tool.type values.
+CES_TOOL_TYPE_TO_GEN_AI = {
+    "PythonFunctionTool": "function",
+    "EndSessionTool": "function",
+    "TransferToAgentTool": "function",
+    "ClientFunctionTool": "function",
+    "FunctionTool": "function",
+    "OpenApiTool": "extension",
+    "McpTool": "extension",
+    "ConnectorTool": "extension",
+    "GoogleSearchTool": "extension",
+    "SystemTool": "extension",
+    "DataStoreTool": "datastore",
+    "DatastoreTool": "datastore",
+    "VertexSearchTool": "datastore",
+}
+
+# Raw CES span attribute keys replaced by standard OTel GenAI / HTTP semantic convention attributes.
+# CES-specific keys with no 1:1 OTel equivalent (such as 'type', 'stdout', 'stage', 'description',
+# 'barge-in', 'audio duration (ms)', 'time to first audio (ms)', 'error', 'errorCode') are kept.
+CES_REPLACED_ATTRIBUTE_KEYS = {
+    "LLM": {
+        "model",
+        "agent",
+        "input token count",
+        "output token count",
+        "cached token count",
+        "thought token count",
+        "time to first chunk (ms)",
+    },
+    "Tool": {
+        "name",
+        "agent",
+        "tool call id",
+        "request uri",
+        "args",
+        "response",
+    },
+    "Async Tool": {
+        "name",
+        "agent",
+        "tool call id",
+        "request uri",
+        "args",
+        "response",
+    },
+    "Callback": {
+        "agent",
+    },
+    "TTS": {
+        "model",
+        "agent",
+        "input token count",
+        "output token count",
+        "tts input token count",
+        "tts output token count",
+        "time to first chunk (ms)",
+        "time to first audio (ms)",
+    },
+}
+
+GEN_AI_PROVIDER_NAME = "gcp.gen_ai"
 
 # Sensitive attribute keys redacted when redact_pii=True
 PII_ATTRIBUTE_KEYS = {
@@ -485,19 +553,265 @@ def truncate_display_name(value: str) -> str:
     return truncate_str(value, MAX_DISPLAY_NAME_BYTES)
 
 
-def format_ces_display_name(ces_span: Dict[str, Any]) -> str:
-    """Formats a CES span's Cloud Trace display name with an identifying qualifier when present.
+def resolve_capture_content(
+    redact_pii: bool, capture_content_env: Optional[str] = None
+) -> bool:
+    """Resolves whether GenAI content attributes should be recorded on spans.
 
-    For Tool / Async Tool spans, replaces the generic "Tool" prefix with attributes['type'] when
-    present (e.g. "OpenApiTool (fetch_customer_profile)", "PythonFunctionTool (greet_user)",
-    "Async PythonFunctionTool (get_active_region_monitoring)"). For Callback and LLM spans,
-    appends attributes['stage'] or attributes['agent'] in parentheses.
+    Follows OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT ('NO_CONTENT', 'SPAN_ONLY',
+    'EVENT_ONLY', 'SPAN_AND_EVENT') with a PII safety guardrail:
+    - When redact_pii=True, content capture is always disabled.
+    - When redact_pii=False and capture_content_env is unset/empty, defaults to True (SPAN_ONLY).
+    - Unrecognized non-empty values default to False (NO_CONTENT) per OTel spec.
+    """
+    if redact_pii:
+        return False
+    normalized = (capture_content_env or "").strip().upper()
+    if not normalized:
+        return True
+    if normalized in ("SPAN_ONLY", "SPAN_AND_EVENT"):
+        return True
+    return False
+
+
+def _extract_last_resource_segment(resource_uri: Optional[str]) -> str:
+    """Extracts the trailing resource ID/name segment from a GCP resource URI."""
+    if not isinstance(resource_uri, str):
+        return ""
+    stripped = resource_uri.strip().strip("/")
+    if not stripped:
+        return ""
+    return stripped.rsplit("/", 1)[-1]
+
+
+def build_otlp_resource_attributes(
+    conv: Optional[Dict[str, Any]] = None,
+    service_name: str = "ces-tracer",
+    project_id: Optional[str] = None,
+    ces_project_id: Optional[str] = None,
+    ces_location: Optional[str] = None,
+    ces_app_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Builds OTLP Resource attributes including the OTel gen_ai.main_agent entity when available."""
+    attrs: Dict[str, Any] = {"service.name": service_name or "ces-tracer"}
+    if project_id:
+        attrs["gcp.project_id"] = project_id
+
+    main_agent_id = ""
+    if isinstance(conv, dict):
+        entry_agent = conv.get("entryAgent")
+        if isinstance(entry_agent, str) and entry_agent.strip():
+            main_agent_id = entry_agent.strip()
+        if not main_agent_id:
+            parsed_app = parse_ces_agent_resource(str(conv.get("name") or ""))
+            if parsed_app:
+                main_agent_id = (
+                    f"projects/{parsed_app['project_id']}/locations/{parsed_app['location']}"
+                    f"/apps/{parsed_app['app_id']}"
+                )
+    if not main_agent_id and ces_project_id and ces_location and ces_app_id:
+        main_agent_id = (
+            f"projects/{ces_project_id}/locations/{ces_location}/apps/{ces_app_id}"
+        )
+
+    if main_agent_id:
+        attrs["gen_ai.main_agent.id"] = main_agent_id
+        main_agent_name = _extract_last_resource_segment(main_agent_id)
+        if main_agent_name:
+            attrs["gen_ai.main_agent.name"] = main_agent_name
+    return attrs
+
+
+def _as_int(val: Any) -> Optional[int]:
+    """Converts a numeric value (excluding bool) to int, or returns None."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float) and math.isfinite(val):
+        return int(val)
+    if isinstance(val, str):
+        try:
+            return int(val.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _as_float(val: Any) -> Optional[float]:
+    """Converts a numeric value (excluding bool) to a finite float, or returns None."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, (int, float)):
+        fval = float(val)
+        return fval if math.isfinite(fval) else None
+    if isinstance(val, str):
+        try:
+            fval = float(val.strip())
+            return fval if math.isfinite(fval) else None
+        except ValueError:
+            return None
+    return None
+
+
+def _is_live_model(model: Any) -> bool:
+    """Returns True when the model name indicates a realtime/live Gemini model."""
+    return isinstance(model, str) and "live" in model.lower()
+
+
+def _llm_operation_name(raw_attrs: Optional[Dict[str, Any]]) -> str:
+    """Returns 'realtime_inference' for live models and 'generate_content' otherwise."""
+    model = raw_attrs.get("model") if isinstance(raw_attrs, dict) else None
+    return "realtime_inference" if _is_live_model(model) else "generate_content"
+
+
+def _map_ces_tool_type(raw_type: Any) -> Optional[str]:
+    """Maps a CES tool type string to an OTel gen_ai.tool.type enum value."""
+    if not isinstance(raw_type, str) or not raw_type.strip():
+        return None
+    cleaned = raw_type.strip()
+    mapped = CES_TOOL_TYPE_TO_GEN_AI.get(cleaned)
+    if mapped:
+        return mapped
+    if "datastore" in cleaned.lower():
+        return "datastore"
+    return None
+
+
+def _infer_output_type(
+    conv: Optional[Dict[str, Any]], llm_attrs: Optional[Dict[str, Any]] = None
+) -> Optional[str]:
+    """Infers OTel gen_ai.output.type ('speech' or 'text') from CES metadata."""
+    if isinstance(llm_attrs, dict):
+        if "audio duration (ms)" in llm_attrs or "time to first audio (ms)" in llm_attrs:
+            return "speech"
+    if isinstance(conv, dict):
+        channel = str(conv.get("channelType", "")).strip().upper()
+        if channel in ("AUDIO", "VOICE"):
+            return "speech"
+        if channel in ("TEXT", "CHAT"):
+            return "text"
+    return None
+
+
+def _parse_request_uri_attributes(uri: Any, redact_pii: bool) -> Dict[str, Any]:
+    """Extracts OTel server.address, server.port, and url.full from an OpenAPI request URI."""
+    if not isinstance(uri, str) or not uri.strip():
+        return {}
+    cleaned = uri.strip()
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
+        return {}
+
+    port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+    if redact_pii:
+        # Strip query string and fragment to avoid leaking PII passed in query parameters.
+        url_value = f"{scheme}://{parsed.netloc}{parsed.path}"
+    else:
+        url_value = cleaned
+
+    return {
+        "server.address": truncate_str(parsed.hostname, MAX_ATTRIBUTE_STRING_BYTES),
+        "server.port": int(port),
+        "url.full": truncate_str(url_value, MAX_ATTRIBUTE_STRING_BYTES),
+    }
+
+
+def _maybe_deserialize_json(val: Any) -> Any:
+    """Best-effort JSON deserialization for serialized tool arguments/results per OTel spec."""
+    if isinstance(val, str):
+        stripped = val.strip()
+        if stripped and stripped[0] in ("{", "["):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, (dict, list)):
+                    return parsed
+            except Exception:
+                pass
+    return val
+
+
+def _sanitize_any_value(val: Any, depth: int = 0) -> Any:
+    """Normalizes a Python value for OTLP AnyValue serialization with depth/size guardrails."""
+    if val is None or isinstance(val, bool) or isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return val if math.isfinite(val) else truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)
+    if isinstance(val, str):
+        return truncate_str(val, MAX_ATTRIBUTE_STRING_BYTES)
+    if depth >= MAX_ANY_VALUE_DEPTH:
+        try:
+            return truncate_str(json.dumps(val, separators=(",", ":")), MAX_ATTRIBUTE_STRING_BYTES)
+        except Exception:
+            return truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)
+    if isinstance(val, (list, tuple)):
+        return [_sanitize_any_value(item, depth + 1) for item in val[:MAX_ANY_VALUE_ITEMS]]
+    if isinstance(val, dict):
+        sanitized: Dict[str, Any] = {}
+        for idx, (k, v) in enumerate(val.items()):
+            if idx >= MAX_ANY_VALUE_ITEMS:
+                break
+            sanitized[str(k)] = _sanitize_any_value(v, depth + 1)
+        return sanitized
+    return truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)
+
+
+def _resolve_ces_span_kind(ces_span: Dict[str, Any]) -> int:
+    """Returns the OTLP SpanKind enum value for a CES span."""
+    base_name = ces_span.get("name") or ""
+    if base_name in ("LLM", "TTS"):
+        return OTLP_SPAN_KIND_CLIENT
+    if base_name in ("Tool", ASYNC_TOOL_SPAN_NAME):
+        attrs = ces_span.get("attributes")
+        if isinstance(attrs, dict) and attrs.get("type") == "McpTool":
+            return OTLP_SPAN_KIND_CLIENT
+    return OTLP_SPAN_KIND_INTERNAL
+
+
+def format_ces_display_name(
+    ces_span: Dict[str, Any], use_otel_span_names: bool = False
+) -> str:
+    """Formats a CES span's display name (readable by default, or strict OTel GenAI names).
+
+    In default readable mode (use_otel_span_names=False):
+    - Tool / Async Tool: replaces generic 'Tool' prefix with attributes['type'] when present
+      (e.g. 'OpenApiTool (fetch_customer_profile)', 'PythonFunctionTool (greet_user)',
+      'Async PythonFunctionTool (get_active_region_monitoring)').
+    - Callback / LLM: appends attributes['stage'] or attributes['agent'] in parentheses.
+
+    In strict OTel GenAI mode (use_otel_span_names=True):
+    - LLM: '{realtime_inference|generate_content} {model}'
+    - Tool / Async Tool: 'tools/call {name}' for McpTool, else 'execute_tool {name}'
+    - VAD: 'user_speech'
 
     Span ID calculation still uses the raw ces_span['name'], leaving span IDs and W3C
     traceparent correlation unchanged.
     """
     base_name = ces_span.get("name") or "CES Span"
     attrs = ces_span.get("attributes")
+    if use_otel_span_names:
+        if base_name == "LLM":
+            op_name = _llm_operation_name(attrs)
+            model = attrs.get("model") if isinstance(attrs, dict) else None
+            if isinstance(model, str) and model.strip():
+                return truncate_display_name(f"{op_name} {model.strip()}")
+            return truncate_display_name(op_name)
+        if base_name in ("Tool", ASYNC_TOOL_SPAN_NAME):
+            tool_type = attrs.get("type") if isinstance(attrs, dict) else None
+            tool_name = attrs.get("name") if isinstance(attrs, dict) else None
+            op_prefix = "tools/call" if tool_type == "McpTool" else "execute_tool"
+            if isinstance(tool_name, str) and tool_name.strip():
+                return truncate_display_name(f"{op_prefix} {tool_name.strip()}")
+            return truncate_display_name(op_prefix)
+        if base_name == "VAD":
+            return "user_speech"
+        if base_name == "TTS":
+            model = attrs.get("model") if isinstance(attrs, dict) else None
+            if isinstance(model, str) and model.strip():
+                return truncate_display_name(f"generate_content {model.strip()}")
+            return "TTS"
+
     if not isinstance(attrs, dict):
         return truncate_display_name(base_name)
 
@@ -596,6 +910,40 @@ def _extract_audit_status(status_obj: Any) -> Optional[Dict[str, Any]]:
     }
 
 
+def _extract_ces_error_type(ces_span: Dict[str, Any]) -> str:
+    """Extracts OTel error.type for a failing CES span, falling back to '_OTHER' per OTel spec."""
+    attrs = ces_span.get("attributes")
+    if not isinstance(attrs, dict):
+        return "_OTHER"
+
+    candidates: List[Any] = [attrs.get("errorCode"), attrs.get("error_code")]
+    response = attrs.get("response")
+    if isinstance(response, dict):
+        candidates.extend([response.get("errorCode"), response.get("error_code")])
+
+    for raw in candidates:
+        if raw is None or isinstance(raw, bool):
+            continue
+        code = _resolve_grpc_status_code(raw)
+        if code is not None and code in GRPC_STATUS_NAMES:
+            return GRPC_STATUS_NAMES[code]
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned and len(cleaned) <= 64 and not any(ch.isspace() for ch in cleaned):
+                return cleaned
+        elif isinstance(raw, int) and raw > 0:
+            return str(raw)
+    return "_OTHER"
+
+
+def _extract_audit_error_type(status_dict: Dict[str, Any]) -> str:
+    """Extracts OTel error.type for a failing Cloud Audit Log span."""
+    code = status_dict.get("code")
+    if isinstance(code, int) and code in GRPC_STATUS_NAMES and code > 0:
+        return GRPC_STATUS_NAMES[code]
+    return "_OTHER"
+
+
 def convert_attribute_value(
     val: Any, key: str = "", redact_pii: bool = False
 ) -> Optional[Any]:
@@ -656,6 +1004,313 @@ def get_user_utterance(turn: Dict[str, Any]) -> str:
     return ""
 
 
+def extract_turn_genai_messages(
+    turn: Dict[str, Any]
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Maps CES turn['messages'] into OTel gen_ai.input.messages and gen_ai.output.messages.
+
+    Conforms to open-telemetry/semantic-conventions-genai JSON schemas
+    (gen-ai-input-messages.json and gen-ai-output-messages.json).
+    Skips internal session variable updates (defaultVariables / updatedVariables) and XML-like
+    state update placeholders.
+    """
+    input_messages: List[Dict[str, Any]] = []
+    output_messages: List[Dict[str, Any]] = []
+
+    messages = turn.get("messages")
+    if not isinstance(messages, list):
+        return input_messages, output_messages
+
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "").strip()
+        chunks = msg.get("chunks")
+        if not isinstance(chunks, list) or not chunks:
+            continue
+
+        if role == "user":
+            user_parts: List[Dict[str, Any]] = []
+            for chunk in chunks:
+                if not isinstance(chunk, dict):
+                    continue
+                text = chunk.get("text")
+                if isinstance(text, str) and text and not is_state_update(text):
+                    user_parts.append(
+                        {"type": "text", "content": truncate_str(text, MAX_ATTRIBUTE_STRING_BYTES)}
+                    )
+                transcript = chunk.get("transcript")
+                if isinstance(transcript, str) and transcript:
+                    user_parts.append(
+                        {
+                            "type": "transcription",
+                            "content": truncate_str(transcript, MAX_ATTRIBUTE_STRING_BYTES),
+                        }
+                    )
+            if user_parts:
+                input_messages.append({"role": "user", "parts": user_parts})
+            continue
+
+        assistant_parts: List[Dict[str, Any]] = []
+        tool_messages: List[Dict[str, Any]] = []
+        for chunk in chunks:
+            if not isinstance(chunk, dict):
+                continue
+            text = chunk.get("text")
+            if isinstance(text, str) and text:
+                assistant_parts.append(
+                    {"type": "text", "content": truncate_str(text, MAX_ATTRIBUTE_STRING_BYTES)}
+                )
+            transcript = chunk.get("transcript")
+            if isinstance(transcript, str) and transcript:
+                assistant_parts.append(
+                    {
+                        "type": "transcription",
+                        "content": truncate_str(transcript, MAX_ATTRIBUTE_STRING_BYTES),
+                    }
+                )
+            tool_call = chunk.get("toolCall")
+            if isinstance(tool_call, dict):
+                part: Dict[str, Any] = {"type": "tool_call"}
+                tc_id = tool_call.get("id")
+                if isinstance(tc_id, str) and tc_id.strip():
+                    part["id"] = tc_id.strip()
+                tc_name = tool_call.get("displayName") or _extract_last_resource_segment(
+                    tool_call.get("tool")
+                )
+                if isinstance(tc_name, str) and tc_name.strip():
+                    part["name"] = tc_name.strip()
+                if "args" in tool_call and tool_call["args"] is not None:
+                    part["arguments"] = _sanitize_any_value(
+                        _maybe_deserialize_json(tool_call["args"])
+                    )
+                assistant_parts.append(part)
+            tool_resp = chunk.get("toolResponse")
+            if isinstance(tool_resp, dict):
+                tr_part: Dict[str, Any] = {"type": "tool_call_response"}
+                tr_id = tool_resp.get("id")
+                if isinstance(tr_id, str) and tr_id.strip():
+                    tr_part["id"] = tr_id.strip()
+                if "response" in tool_resp and tool_resp["response"] is not None:
+                    tr_part["response"] = _sanitize_any_value(
+                        _maybe_deserialize_json(tool_resp["response"])
+                    )
+                tr_msg: Dict[str, Any] = {"role": "tool", "parts": [tr_part]}
+                tr_name = tool_resp.get("displayName") or _extract_last_resource_segment(
+                    tool_resp.get("tool")
+                )
+                if isinstance(tr_name, str) and tr_name.strip():
+                    tr_msg["name"] = tr_name.strip()
+                tool_messages.append(tr_msg)
+            transfer = chunk.get("agentTransfer")
+            if isinstance(transfer, dict):
+                xfer_part: Dict[str, Any] = {
+                    "type": "_OTHER",
+                    "type_original": "ces.agent_transfer",
+                }
+                if isinstance(transfer.get("displayName"), str) and transfer["displayName"].strip():
+                    xfer_part["display_name"] = transfer["displayName"].strip()
+                if isinstance(transfer.get("targetAgent"), str) and transfer["targetAgent"].strip():
+                    xfer_part["target_agent"] = transfer["targetAgent"].strip()
+                assistant_parts.append(xfer_part)
+
+        if assistant_parts:
+            asst_msg: Dict[str, Any] = {"role": "assistant", "parts": assistant_parts}
+            if role and role.lower() not in ("assistant", "model", "system", "tool"):
+                asst_msg["name"] = role
+            output_messages.append(asst_msg)
+        output_messages.extend(tool_messages)
+
+    return input_messages, output_messages
+
+
+def _infer_turn_agent_name(turn: Dict[str, Any], fallback_agent: str = "") -> str:
+    """Infers the primary agent name active in a CES turn."""
+    root_span = turn.get("rootSpan")
+    first_any_agent = ""
+    if isinstance(root_span, dict):
+        for span in _iter_spans(root_span):
+            attrs = span.get("attributes")
+            if not isinstance(attrs, dict):
+                continue
+            agent = attrs.get("agent")
+            if isinstance(agent, str) and agent.strip():
+                if span.get("name") == "LLM":
+                    return agent.strip()
+                if not first_any_agent:
+                    first_any_agent = agent.strip()
+    if first_any_agent:
+        return first_any_agent
+
+    for msg in turn.get("messages") or []:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "").strip()
+        if role and role.lower() not in ("user", "system", "assistant", "model", "tool"):
+            return role
+    return fallback_agent
+
+
+def _populate_ces_genai_attributes(
+    ces_span: Dict[str, Any],
+    attr_map: Dict[str, Any],
+    session_id: str,
+    conv: Optional[Dict[str, Any]],
+    redact_pii: bool,
+    capture_content: bool,
+) -> None:
+    """Populates OTel GenAI / MCP / HTTP semantic convention attributes for a CES child span."""
+    base_name = ces_span.get("name") or ""
+    raw_attrs = ces_span.get("attributes")
+    attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
+
+    if base_name == "LLM":
+        op_name = _llm_operation_name(attrs)
+        attr_map["gen_ai.operation.name"] = op_name
+        attr_map["gen_ai.provider.name"] = GEN_AI_PROVIDER_NAME
+        if session_id:
+            attr_map["gen_ai.conversation.id"] = session_id
+
+        agent = attrs.get("agent")
+        if isinstance(agent, str) and agent.strip():
+            attr_map["gen_ai.agent.name"] = agent.strip()
+
+        model = attrs.get("model")
+        if isinstance(model, str) and model.strip():
+            model_str = model.strip()
+            attr_map["gen_ai.request.model"] = model_str
+            attr_map["gen_ai.response.model"] = model_str
+
+        output_type = _infer_output_type(conv, llm_attrs=attrs)
+        if output_type:
+            attr_map["gen_ai.output.type"] = output_type
+
+        ttfc_ms = _as_float(attrs.get("time to first chunk (ms)"))
+        if ttfc_ms is not None and ttfc_ms >= 0:
+            if op_name == "generate_content":
+                attr_map["gen_ai.request.stream"] = True
+            attr_map["gen_ai.response.time_to_first_chunk"] = round(ttfc_ms / 1000.0, 6)
+
+        input_tokens = _as_int(attrs.get("input token count"))
+        if input_tokens is not None:
+            attr_map["gen_ai.usage.input_tokens"] = input_tokens
+        output_tokens = _as_int(attrs.get("output token count"))
+        if output_tokens is not None:
+            attr_map["gen_ai.usage.output_tokens"] = output_tokens
+        cached_tokens = _as_int(attrs.get("cached token count"))
+        if cached_tokens is not None and cached_tokens > 0:
+            attr_map["gen_ai.usage.cache_read.input_tokens"] = cached_tokens
+        thought_tokens = _as_int(attrs.get("thought token count"))
+        if thought_tokens is not None and thought_tokens > 0:
+            attr_map["gen_ai.usage.reasoning.output_tokens"] = thought_tokens
+        return
+
+    if base_name in ("Tool", ASYNC_TOOL_SPAN_NAME):
+        attr_map["gen_ai.operation.name"] = "execute_tool"
+        if session_id:
+            attr_map["gen_ai.conversation.id"] = session_id
+
+        tool_name = attrs.get("name")
+        if isinstance(tool_name, str) and tool_name.strip():
+            attr_map["gen_ai.tool.name"] = tool_name.strip()
+
+        agent = attrs.get("agent")
+        if isinstance(agent, str) and agent.strip():
+            attr_map["gen_ai.agent.name"] = agent.strip()
+
+        tool_call_id = attrs.get("tool call id")
+        if isinstance(tool_call_id, str) and tool_call_id.strip():
+            attr_map["gen_ai.tool.call.id"] = tool_call_id.strip()
+
+        raw_type = attrs.get("type")
+        gen_ai_tool_type = _map_ces_tool_type(raw_type)
+        if gen_ai_tool_type:
+            attr_map["gen_ai.tool.type"] = gen_ai_tool_type
+
+        if raw_type == "McpTool":
+            attr_map["mcp.method.name"] = "tools/call"
+
+        if raw_type == "TransferToAgentTool":
+            attr_map["gen_ai.transfer.mode"] = "pass_control"
+            raw_args = _maybe_deserialize_json(attrs.get("args"))
+            if isinstance(raw_args, dict):
+                for key in ("agent_name", "target_agent", "agent"):
+                    target_name = raw_args.get(key)
+                    if isinstance(target_name, str) and target_name.strip():
+                        attr_map["gen_ai.transfer.target.name"] = target_name.strip()
+                        break
+
+        if "request uri" in attrs:
+            attr_map.update(_parse_request_uri_attributes(attrs.get("request uri"), redact_pii))
+
+        if capture_content:
+            if "args" in attrs and attrs["args"] is not None:
+                attr_map["gen_ai.tool.call.arguments"] = _sanitize_any_value(
+                    _maybe_deserialize_json(attrs["args"])
+                )
+            if "response" in attrs and attrs["response"] is not None:
+                attr_map["gen_ai.tool.call.result"] = _sanitize_any_value(
+                    _maybe_deserialize_json(attrs["response"])
+                )
+        return
+
+    if base_name == "VAD":
+        attr_map["gen_ai.operation.name"] = "user_speech"
+        attr_map["gen_ai.provider.name"] = GEN_AI_PROVIDER_NAME
+        return
+
+    if base_name == "Callback":
+        if session_id:
+            attr_map["gen_ai.conversation.id"] = session_id
+        agent = attrs.get("agent")
+        if isinstance(agent, str) and agent.strip():
+            attr_map["gen_ai.agent.name"] = agent.strip()
+        return
+
+    if base_name == "TTS":
+        if session_id:
+            attr_map["gen_ai.conversation.id"] = session_id
+        agent = attrs.get("agent")
+        if isinstance(agent, str) and agent.strip():
+            attr_map["gen_ai.agent.name"] = agent.strip()
+
+        model = attrs.get("model")
+        model_str = model.strip() if isinstance(model, str) and model.strip() else ""
+        in_tok = _as_int(attrs.get("input token count"))
+        if in_tok is None:
+            in_tok = _as_int(attrs.get("tts input token count"))
+        out_tok = _as_int(attrs.get("output token count"))
+        if out_tok is None:
+            out_tok = _as_int(attrs.get("tts output token count"))
+        ttfc_ms = _as_float(attrs.get("time to first chunk (ms)"))
+        if ttfc_ms is None:
+            ttfc_ms = _as_float(attrs.get("time to first audio (ms)"))
+
+        # Model-backed TTS (e.g. Gemini TTS) maps to gen_ai.client.inference with speech output.
+        if model_str or in_tok is not None or out_tok is not None:
+            attr_map["gen_ai.operation.name"] = "generate_content"
+            attr_map["gen_ai.provider.name"] = GEN_AI_PROVIDER_NAME
+            attr_map["gen_ai.output.type"] = "speech"
+            if model_str:
+                attr_map["gen_ai.request.model"] = model_str
+                attr_map["gen_ai.response.model"] = model_str
+            if ttfc_ms is not None and ttfc_ms >= 0:
+                attr_map["gen_ai.request.stream"] = True
+                attr_map["gen_ai.response.time_to_first_chunk"] = round(ttfc_ms / 1000.0, 6)
+            if in_tok is not None:
+                attr_map["gen_ai.usage.input_tokens"] = in_tok
+                if in_tok > 0:
+                    attr_map["gen_ai.usage.text.input_tokens"] = in_tok
+            if out_tok is not None:
+                attr_map["gen_ai.usage.output_tokens"] = out_tok
+                if out_tok > 0:
+                    attr_map["gen_ai.usage.audio.output_tokens"] = out_tok
+        else:
+            attr_map["gen_ai.output.type"] = "speech"
+            if ttfc_ms is not None and ttfc_ms >= 0:
+                attr_map["gen_ai.response.time_to_first_chunk"] = round(ttfc_ms / 1000.0, 6)
+
+
 def _convert_ces_span(
     ces_span: Dict[str, Any],
     project_id: str,
@@ -664,30 +1319,53 @@ def _convert_ces_span(
     parent_span_id: str,
     fallback_start: datetime,
     redact_pii: bool = False,
+    session_id: str = "",
+    conv: Optional[Dict[str, Any]] = None,
+    capture_content: bool = False,
+    use_otel_span_names: bool = False,
+    is_turn_root: bool = False,
 ) -> Dict[str, Any]:
-    """Converts a single CES span dictionary into a normalized Cloud Trace span dictionary."""
+    """Converts a single CES span dictionary into a normalized OTLP trace span dictionary."""
     span_name = f"projects/{project_id}/traces/{trace_id}/spans/{span_id}"
     start_time = parse_time(ces_span.get("startTime")) or fallback_start
     end_time = parse_time(ces_span.get("endTime"))
     if end_time is None or end_time < start_time:
         end_time = start_time + timedelta(milliseconds=1)
 
+    base_name = ces_span.get("name") or ""
+    replaced_keys = set() if is_turn_root else CES_REPLACED_ATTRIBUTE_KEYS.get(base_name, set())
+
     attr_map: Dict[str, Any] = {}
     raw_attrs = ces_span.get("attributes")
     if isinstance(raw_attrs, dict):
         for k, v in raw_attrs.items():
-            # Keep the span's own tool name readable; it is needed for troubleshooting.
+            if k in replaced_keys:
+                continue
+            # Keep the span's own identity name readable if not replaced.
             is_identity = isinstance(v, str) and k.lower() in SPAN_IDENTITY_ATTRIBUTE_KEYS
             converted = convert_attribute_value(v, key=k, redact_pii=redact_pii and not is_identity)
             if converted is not None:
                 attr_map[k] = converted
+
+    if not is_turn_root:
+        _populate_ces_genai_attributes(
+            ces_span=ces_span,
+            attr_map=attr_map,
+            session_id=session_id,
+            conv=conv,
+            redact_pii=redact_pii,
+            capture_content=capture_content,
+        )
 
     span_dict: Dict[str, Any] = {
         "name": span_name,
         "trace_id": trace_id,
         "span_id": span_id,
         "parent_span_id": parent_span_id,
-        "display_name": format_ces_display_name(ces_span),
+        "kind": OTLP_SPAN_KIND_INTERNAL if is_turn_root else _resolve_ces_span_kind(ces_span),
+        "display_name": format_ces_display_name(
+            ces_span, use_otel_span_names=use_otel_span_names
+        ),
         "start_time": start_time,
         "end_time": end_time,
         "attributes": attr_map,
@@ -695,6 +1373,7 @@ def _convert_ces_span(
     status = extract_ces_span_status(ces_span)
     if status is not None:
         span_dict["status"] = status
+        attr_map["error.type"] = _extract_ces_error_type(ces_span)
     return span_dict
 
 
@@ -709,8 +1388,12 @@ def _convert_children(
     converted: Optional[Dict[int, Dict[str, Any]]] = None,
     parent_ces_span: Optional[Dict[str, Any]] = None,
     used_span_ids: Optional[set] = None,
+    session_id: str = "",
+    conv: Optional[Dict[str, Any]] = None,
+    capture_content: bool = False,
+    use_otel_span_names: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Recursively converts child CES spans into normalized Cloud Trace span dictionaries.
+    """Recursively converts child CES spans into normalized OTLP trace span dictionaries.
 
     span_id_overrides maps id(ces_span) to a precomputed span ID; converted (if given) is filled
     with id(ces_span) -> converted span so callers can re-parent spans afterwards. parent_ces_span
@@ -744,6 +1427,10 @@ def _convert_children(
             parent_span_id=parent_span_id,
             fallback_start=fallback_start,
             redact_pii=redact_pii,
+            session_id=session_id,
+            conv=conv,
+            capture_content=capture_content,
+            use_otel_span_names=use_otel_span_names,
         )
         spans.append(pb_span)
         if converted is not None:
@@ -762,6 +1449,10 @@ def _convert_children(
                     converted=converted,
                     parent_ces_span=ces_span,
                     used_span_ids=used_span_ids,
+                    session_id=session_id,
+                    conv=conv,
+                    capture_content=capture_content,
+                    use_otel_span_names=use_otel_span_names,
                 )
             )
     return spans
@@ -776,8 +1467,10 @@ def convert_to_trace_spans(
     session_id: str,
     redact_pii: bool = False,
     extra_root_attributes: Optional[Dict[str, Any]] = None,
+    capture_content: Optional[bool] = None,
+    use_otel_span_names: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Converts a CES Conversation and correlated Cloud Logging entries into Cloud Trace spans.
+    """Converts a CES Conversation and correlated Cloud Logging entries into OTLP trace spans.
 
     Mirrors the span hierarchy and W3C traceparent correlation logic of the reference ces-tracer:
     1. Synthetic Conversation Root Span (`hash_to_span_id(session_id)`)
@@ -786,11 +1479,15 @@ def convert_to_trace_spans(
     4. Turn Root Spans (parented under `BidiStreamingAnalyzeContent` operation span if present)
        enriched with `ces.googleapis.com/responses` supervisor detections and turn completion
     5. Recursive CES Child Spans (Tools, Guardrails, LLM calls, etc.) with W3C tool call ID hashing
+       and OpenTelemetry GenAI semantic conventions.
     """
     log_entries = log_entries or []
     incoming_call_entries = incoming_call_entries or []
     ces_response_entries = ces_response_entries or []
     turns = conv.get("turns") if isinstance(conv.get("turns"), list) else []
+    effective_capture_content = (
+        False if redact_pii else (True if capture_content is None else bool(capture_content))
+    )
 
     trace_id = hash_to_trace_id(session_id)
     spans: List[Dict[str, Any]] = []
@@ -859,21 +1556,43 @@ def convert_to_trace_spans(
     root_span_name = f"projects/{project_id}/traces/{trace_id}/spans/{root_span_id}"
     turn_count = conv.get("turnCount") if conv.get("turnCount") is not None else len(turns)
 
+    entry_agent_uri = conv.get("entryAgent") if isinstance(conv.get("entryAgent"), str) else ""
+    entry_agent_uri = entry_agent_uri.strip()
+    entry_agent_name = _extract_last_resource_segment(entry_agent_uri)
+    conv_output_type = _infer_output_type(conv)
+
     root_attrs: Dict[str, Any] = {
         "turn_count": int(turn_count),
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.agent.invocation.root": True,
+        "gen_ai.conversation.id": session_id,
     }
+    if entry_agent_uri:
+        root_attrs["gen_ai.agent.id"] = entry_agent_uri
+    if entry_agent_name:
+        root_attrs["gen_ai.agent.name"] = entry_agent_name
+    if conv_output_type:
+        root_attrs["gen_ai.output.type"] = conv_output_type
     if isinstance(extra_root_attributes, dict):
         for k, v in extra_root_attributes.items():
-            converted = convert_attribute_value(v, key=k, redact_pii=redact_pii)
-            if converted is not None:
-                root_attrs[k] = converted
+            converted_val = convert_attribute_value(v, key=k, redact_pii=redact_pii)
+            if converted_val is not None:
+                root_attrs[k] = converted_val
+
+    if use_otel_span_names:
+        root_display_name = (
+            f"invoke_agent {entry_agent_name}" if entry_agent_name else "invoke_agent"
+        )
+    else:
+        root_display_name = f"Conversation: {session_id}"
 
     root_span = {
         "name": root_span_name,
         "trace_id": trace_id,
         "span_id": root_span_id,
         "parent_span_id": "",
-        "display_name": truncate_display_name(f"Conversation: {session_id}"),
+        "kind": OTLP_SPAN_KIND_INTERNAL,
+        "display_name": truncate_display_name(root_display_name),
         "start_time": conv_start,
         "end_time": conv_end,
         "attributes": root_attrs,
@@ -950,6 +1669,7 @@ def convert_to_trace_spans(
             "trace_id": trace_id,
             "span_id": span_id,
             "parent_span_id": root_span_id,
+            "kind": OTLP_SPAN_KIND_INTERNAL,
             "display_name": truncate_display_name(short_name),
             "start_time": st,
             "end_time": et,
@@ -958,6 +1678,7 @@ def convert_to_trace_spans(
         op_status = _extract_audit_status(op.get("status"))
         if op_status is not None:
             op_span["status"] = op_status
+            attr_map["error.type"] = _extract_audit_error_type(op_status)
         spans.append(op_span)
 
     # Ingest Single (non-operation) audit log events as 10ms spans
@@ -992,6 +1713,7 @@ def convert_to_trace_spans(
             "trace_id": trace_id,
             "span_id": span_id,
             "parent_span_id": root_span_id,
+            "kind": OTLP_SPAN_KIND_INTERNAL,
             "display_name": truncate_display_name(short_name),
             "start_time": event_time,
             "end_time": event_time + timedelta(milliseconds=10),
@@ -1000,6 +1722,7 @@ def convert_to_trace_spans(
         event_status = _extract_audit_status(status_obj)
         if event_status is not None:
             event_span["status"] = event_status
+            attr_map["error.type"] = _extract_audit_error_type(event_status)
         spans.append(event_span)
 
     # Ingest Incoming Call log events (action as span name, other fields as attributes)
@@ -1038,6 +1761,7 @@ def convert_to_trace_spans(
                 "trace_id": trace_id,
                 "span_id": span_id,
                 "parent_span_id": root_span_id,
+                "kind": OTLP_SPAN_KIND_INTERNAL,
                 "display_name": truncate_display_name(action),
                 "start_time": event_time,
                 "end_time": event_time + timedelta(milliseconds=10),
@@ -1069,6 +1793,11 @@ def convert_to_trace_spans(
     converted: Dict[int, Dict[str, Any]] = {}
     used_span_ids = {s["span_id"] for s in spans}
 
+    conv_input_tokens = 0
+    conv_output_tokens = 0
+    conv_has_input_tokens = False
+    conv_has_output_tokens = False
+
     for i, turn in enumerate(turns):
         if not isinstance(turn, dict):
             continue
@@ -1085,14 +1814,39 @@ def convert_to_trace_spans(
             parent_span_id=bidi_span_id,
             fallback_start=conv_start,
             redact_pii=redact_pii,
+            session_id=session_id,
+            conv=conv,
+            capture_content=effective_capture_content,
+            use_otel_span_names=use_otel_span_names,
+            is_turn_root=True,
         )
 
-        # Customize Display Name for the turn root to make it readable in the Cloud Trace UI
-        user_utterance = get_user_utterance(turn)
-        if user_utterance and not redact_pii:
-            pb_span["display_name"] = truncate_display_name(f"Turn {i + 1}: {user_utterance}")
+        turn_agent_name = _infer_turn_agent_name(turn, fallback_agent=entry_agent_name)
+        pb_span["attributes"]["gen_ai.operation.name"] = "invoke_agent"
+        pb_span["attributes"]["gen_ai.conversation.id"] = session_id
+        if turn_agent_name:
+            pb_span["attributes"]["gen_ai.agent.name"] = turn_agent_name
+        if conv_output_type:
+            pb_span["attributes"]["gen_ai.output.type"] = conv_output_type
+
+        if effective_capture_content:
+            in_msgs, out_msgs = extract_turn_genai_messages(turn)
+            if in_msgs:
+                pb_span["attributes"]["gen_ai.input.messages"] = in_msgs
+            if out_msgs:
+                pb_span["attributes"]["gen_ai.output.messages"] = out_msgs
+
+        # Customize Display Name for the turn root (readable by default, or strict OTel)
+        if use_otel_span_names:
+            pb_span["display_name"] = truncate_display_name(
+                f"invoke_agent {turn_agent_name}" if turn_agent_name else "invoke_agent"
+            )
         else:
-            pb_span["display_name"] = truncate_display_name(f"Turn {i + 1}")
+            user_utterance = get_user_utterance(turn)
+            if user_utterance and not redact_pii:
+                pb_span["display_name"] = truncate_display_name(f"Turn {i + 1}: {user_utterance}")
+            else:
+                pb_span["display_name"] = truncate_display_name(f"Turn {i + 1}")
 
         # Enrich with CES Response Log metadata (supervisor detections, turnCompleted)
         ces_entry = ces_turn_logs.get(i + 1)
@@ -1129,21 +1883,58 @@ def convert_to_trace_spans(
 
         # Map child spans recursively
         child_spans = turn_root_span.get("childSpans")
+        turn_children: List[Dict[str, Any]] = []
         if isinstance(child_spans, list) and child_spans:
-            spans.extend(
-                _convert_children(
-                    child_spans,
-                    project_id=project_id,
-                    trace_id=trace_id,
-                    parent_span_id=turn_span_id,
-                    fallback_start=pb_span["start_time"],
-                    redact_pii=redact_pii,
-                    span_id_overrides=async_overrides,
-                    converted=converted,
-                    parent_ces_span=turn_root_span,
-                    used_span_ids=used_span_ids,
-                )
+            turn_children = _convert_children(
+                child_spans,
+                project_id=project_id,
+                trace_id=trace_id,
+                parent_span_id=turn_span_id,
+                fallback_start=pb_span["start_time"],
+                redact_pii=redact_pii,
+                span_id_overrides=async_overrides,
+                converted=converted,
+                parent_ces_span=turn_root_span,
+                used_span_ids=used_span_ids,
+                session_id=session_id,
+                conv=conv,
+                capture_content=effective_capture_content,
+                use_otel_span_names=use_otel_span_names,
             )
+            spans.extend(turn_children)
+
+        # Aggregate LLM token usage onto the Turn and Conversation invoke_agent spans
+        turn_in_tok = 0
+        turn_out_tok = 0
+        turn_has_in = False
+        turn_has_out = False
+        for child_span in turn_children:
+            c_attrs = child_span.get("attributes") or {}
+            if c_attrs.get("gen_ai.operation.name") not in ("realtime_inference", "generate_content"):
+                continue
+            if "gen_ai.usage.input_tokens" in c_attrs:
+                turn_in_tok += int(c_attrs["gen_ai.usage.input_tokens"])
+                turn_has_in = True
+            if "gen_ai.usage.output_tokens" in c_attrs:
+                turn_out_tok += int(c_attrs["gen_ai.usage.output_tokens"])
+                turn_has_out = True
+            if not conv_output_type and c_attrs.get("gen_ai.output.type") == "speech":
+                pb_span["attributes"].setdefault("gen_ai.output.type", "speech")
+                root_attrs.setdefault("gen_ai.output.type", "speech")
+
+        if turn_has_in:
+            pb_span["attributes"]["gen_ai.usage.input_tokens"] = turn_in_tok
+            conv_input_tokens += turn_in_tok
+            conv_has_input_tokens = True
+        if turn_has_out:
+            pb_span["attributes"]["gen_ai.usage.output_tokens"] = turn_out_tok
+            conv_output_tokens += turn_out_tok
+            conv_has_output_tokens = True
+
+    if conv_has_input_tokens:
+        root_attrs["gen_ai.usage.input_tokens"] = conv_input_tokens
+    if conv_has_output_tokens:
+        root_attrs["gen_ai.usage.output_tokens"] = conv_output_tokens
 
     # Re-parent each completed async tool span (the background run) under the scheduled span that
     # started it, so the trace shows Turn N -> Async Tool (scheduled) -> Async Tool (run).
@@ -1175,13 +1966,26 @@ def extract_trace_id_from_span(span: Dict[str, Any]) -> str:
 
 
 def _to_otlp_any_value_json(value: Any) -> Dict[str, Any]:
-    """Formats a primitive attribute value into an OTLP/JSON AnyValue object."""
+    """Formats a primitive or nested structured value into an OTLP/JSON AnyValue object."""
+    if value is None:
+        return {}
     if isinstance(value, bool):
         return {"boolValue": value}
     if isinstance(value, int):
         return {"intValue": str(value)}
     if isinstance(value, float) and math.isfinite(value):
         return {"doubleValue": value}
+    if isinstance(value, (list, tuple)):
+        return {"arrayValue": {"values": [_to_otlp_any_value_json(v) for v in value]}}
+    if isinstance(value, dict):
+        return {
+            "kvlistValue": {
+                "values": [
+                    {"key": str(k), "value": _to_otlp_any_value_json(v)}
+                    for k, v in value.items()
+                ]
+            }
+        }
     return {"stringValue": truncate_str(str(value), MAX_ATTRIBUTE_STRING_BYTES)}
 
 

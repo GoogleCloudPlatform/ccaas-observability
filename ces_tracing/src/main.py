@@ -32,8 +32,10 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 from opentelemetry.proto.common.v1.common_pb2 import (
     AnyValue,
+    ArrayValue,
     InstrumentationScope,
     KeyValue,
+    KeyValueList,
 )
 from opentelemetry.proto.resource.v1.resource_pb2 import Resource
 from opentelemetry.proto.trace.v1.trace_pb2 import (
@@ -50,12 +52,15 @@ from transform import (
     MAX_STATUS_MESSAGE_BYTES,
     OTLP_SPAN_KIND_INTERNAL,
     build_otlp_export_trace_request_json,
+    build_otlp_resource_attributes,
     convert_to_trace_spans,
     datetime_to_unix_nano,
     extract_complete_conversation_event,
     extract_trace_id_from_span,
+    hash_to_span_id,
     hash_to_trace_id,
     parse_ces_agent_resource,
+    resolve_capture_content,
     truncate_str,
 )
 
@@ -86,6 +91,12 @@ OTEL_EXPORTER_OTLP_INSECURE = (
     os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "false").strip().lower() in ("true", "1", "yes")
 )
 OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "ces-tracer").strip() or "ces-tracer"
+OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = os.getenv(
+    "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", ""
+).strip()
+OTEL_GENAI_SPAN_NAMES = (
+    os.getenv("OTEL_GENAI_SPAN_NAMES", "false").strip().lower() in ("true", "1", "yes")
+)
 
 
 def resolve_otlp_traces_endpoint(
@@ -141,7 +152,23 @@ except Exception as e:
     APP_CONFIGS = []
 
 _startup_endpoint = resolve_otlp_traces_endpoint()
+_startup_capture_content = resolve_capture_content(
+    REDACT_PII, OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT
+)
 logger.info(f"PII redaction enabled: {REDACT_PII}")
+logger.info(
+    f"GenAI conventions: capture_content={_startup_capture_content} "
+    f"(env={OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT or 'auto'}), "
+    f"otel_span_names={OTEL_GENAI_SPAN_NAMES}"
+)
+if REDACT_PII and OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT.upper() in (
+    "SPAN_ONLY",
+    "SPAN_AND_EVENT",
+):
+    logger.warning(
+        "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=%s is suppressed because REDACT_PII=true.",
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT,
+    )
 logger.info(f"Skip if trace exists: {SKIP_IF_TRACE_EXISTS}")
 logger.info(
     f"OTLP export target: endpoint={_startup_endpoint}, protocol={OTEL_EXPORTER_OTLP_PROTOCOL}, "
@@ -496,18 +523,30 @@ def fetch_ces_response_logs(
     return _query_logging_entries(session, project_id, log_filter, max_pages=5)
 
 
-def _to_otlp_key_value(key: str, val: Any) -> KeyValue:
-    """Converts a primitive attribute into an OTLP KeyValue protobuf message."""
+def _to_otlp_any_value(val: Any) -> AnyValue:
+    """Converts a primitive or nested structured value into an OTLP AnyValue protobuf message."""
+    if val is None:
+        return AnyValue()
     if isinstance(val, bool):
-        return KeyValue(key=str(key), value=AnyValue(bool_value=val))
+        return AnyValue(bool_value=val)
     if isinstance(val, int):
-        return KeyValue(key=str(key), value=AnyValue(int_value=val))
+        return AnyValue(int_value=val)
     if isinstance(val, float) and math.isfinite(val):
-        return KeyValue(key=str(key), value=AnyValue(double_value=val))
-    return KeyValue(
-        key=str(key),
-        value=AnyValue(string_value=truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES)),
-    )
+        return AnyValue(double_value=val)
+    if isinstance(val, (list, tuple)):
+        return AnyValue(array_value=ArrayValue(values=[_to_otlp_any_value(v) for v in val]))
+    if isinstance(val, dict):
+        return AnyValue(
+            kvlist_value=KeyValueList(
+                values=[KeyValue(key=str(k), value=_to_otlp_any_value(v)) for k, v in val.items()]
+            )
+        )
+    return AnyValue(string_value=truncate_str(str(val), MAX_ATTRIBUTE_STRING_BYTES))
+
+
+def _to_otlp_key_value(key: str, val: Any) -> KeyValue:
+    """Converts an attribute key/value pair into an OTLP KeyValue protobuf message."""
+    return KeyValue(key=str(key), value=_to_otlp_any_value(val))
 
 
 def _to_otlp_protobuf_span(span_dict: Dict[str, Any]) -> Span:
@@ -638,8 +677,14 @@ def trace_exists(
     except Exception:
         return False
     root_name = f"Conversation: {session_id}"
+    root_span_id_hex = hash_to_span_id(session_id)
+    root_span_id_dec = str(int(root_span_id_hex, 16))
     return any(
-        isinstance(span, dict) and str(span.get("name", "")).startswith(root_name)
+        isinstance(span, dict)
+        and (
+            str(span.get("name", "")).startswith(root_name)
+            or str(span.get("spanId", "")) in (root_span_id_hex, root_span_id_dec)
+        )
         for span in spans
     )
 
@@ -673,7 +718,11 @@ def _log_otlp_partial_success(resp: Any, protocol: str, endpoint: str) -> None:
         pass
 
 
-def write_trace_spans(project_id: str, spans: List[Dict[str, Any]]) -> bool:
+def write_trace_spans(
+    project_id: str,
+    spans: List[Dict[str, Any]],
+    extra_resource_attributes: Optional[Dict[str, Any]] = None,
+) -> bool:
     """Exports a batch of spans over OTLP/HTTP (protobuf or JSON).
 
     Defaults to Google Cloud Telemetry API (https://telemetry.googleapis.com/v1/traces)
@@ -693,6 +742,10 @@ def write_trace_spans(project_id: str, spans: List[Dict[str, Any]]) -> bool:
     resource_attributes: Dict[str, Any] = {"service.name": OTEL_SERVICE_NAME}
     if project_id:
         resource_attributes["gcp.project_id"] = project_id
+    if isinstance(extra_resource_attributes, dict):
+        for k, v in extra_resource_attributes.items():
+            if v is not None and v != "":
+                resource_attributes[k] = v
 
     if protocol == "http/json":
         payload_dict = build_otlp_export_trace_request_json(
@@ -864,6 +917,9 @@ def handle_event():
     if target.get("conversation_profile"):
         extra_root_attrs["dialogflow.conversation_profile"] = target["conversation_profile"]
 
+    capture_content = resolve_capture_content(
+        REDACT_PII, OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT
+    )
     spans = convert_to_trace_spans(
         conv=conv,
         log_entries=audit_entries,
@@ -873,6 +929,16 @@ def handle_event():
         session_id=session_id,
         redact_pii=REDACT_PII,
         extra_root_attributes=extra_root_attrs,
+        capture_content=capture_content,
+        use_otel_span_names=OTEL_GENAI_SPAN_NAMES,
+    )
+    resource_attrs = build_otlp_resource_attributes(
+        conv=conv,
+        service_name=OTEL_SERVICE_NAME,
+        project_id=trace_project_id,
+        ces_project_id=ces_project_id,
+        ces_location=ces_location,
+        ces_app_id=ces_app_id,
     )
 
     logger.info(
@@ -881,7 +947,9 @@ def handle_event():
     )
 
     try:
-        ok = write_trace_spans(trace_project_id, spans)
+        ok = write_trace_spans(
+            trace_project_id, spans, extra_resource_attributes=resource_attrs
+        )
         if not ok:
             return "Failed to initialize OTLP exporter", 500
     except OtlpPermanentError as e:

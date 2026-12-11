@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(TESTS_DIR, "..", "src")))
 from transform import (  # noqa: E402
     CONVERSATION_RESOURCE_RE,
     build_otlp_export_trace_request_json,
+    build_otlp_resource_attributes,
     convert_to_trace_spans,
 )
 
@@ -194,10 +195,11 @@ def build_expected_trace(conv: Dict[str, Any]) -> Dict[str, Any]:
     )
     return build_otlp_export_trace_request_json(
         spans,
-        resource_attributes={
-            "service.name": "ces-tracer",
-            "gcp.project_id": TRACE_PROJECT_ID,
-        },
+        resource_attributes=build_otlp_resource_attributes(
+            conv=conv,
+            service_name="ces-tracer",
+            project_id=TRACE_PROJECT_ID,
+        ),
     )
 
 
