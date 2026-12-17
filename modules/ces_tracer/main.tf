@@ -179,6 +179,11 @@ resource "google_cloud_run_v2_service" "ces_tracer" {
       }
 
       env {
+        name  = "SESSION_VARIABLE_ATTRIBUTES"
+        value = jsonencode(var.session_variable_attributes)
+      }
+
+      env {
         name = "APP_CONFIGS"
         value = jsonencode([
           for cfg in var.app_configs : {

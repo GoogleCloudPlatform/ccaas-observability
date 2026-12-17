@@ -191,6 +191,9 @@ variable "ces_tracer" {
 
     # Use strict OpenTelemetry GenAI span names (OTEL_GENAI_SPAN_NAMES) instead of human-readable CXAS span names.
     genai_span_names = optional(bool, false)
+
+    # Optional allowlist mapping CXAS session variable names or dot-paths (e.g. 'x-headers.x-call-correlation-id') to custom span attribute names on the Conversation root span.
+    session_variable_attributes = optional(map(string), {})
   })
   default     = {}
   description = "Configuration settings for the CXAS Tracer service."

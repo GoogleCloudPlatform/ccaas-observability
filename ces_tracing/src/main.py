@@ -97,6 +97,29 @@ OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT = os.getenv(
 OTEL_GENAI_SPAN_NAMES = (
     os.getenv("OTEL_GENAI_SPAN_NAMES", "false").strip().lower() in ("true", "1", "yes")
 )
+SESSION_VARIABLE_ATTRIBUTES_STR = os.getenv("SESSION_VARIABLE_ATTRIBUTES", "{}")
+
+
+def parse_session_variable_attributes(raw_value: str) -> Dict[str, str]:
+    """Parses SESSION_VARIABLE_ATTRIBUTES JSON mapping (source_path -> target_attribute_name)."""
+    text = (raw_value or "").strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except Exception as e:
+        logger.error(f"Failed to parse SESSION_VARIABLE_ATTRIBUTES environment variable as JSON: {e}")
+        return {}
+    if not isinstance(parsed, dict):
+        logger.warning("SESSION_VARIABLE_ATTRIBUTES is not a JSON object; ignoring.")
+        return {}
+    cleaned: Dict[str, str] = {}
+    for k, v in parsed.items():
+        if not isinstance(k, str) or not k.strip():
+            continue
+        target = v.strip() if isinstance(v, str) else ""
+        cleaned[k.strip()] = target
+    return cleaned
 
 
 def resolve_otlp_traces_endpoint(
@@ -150,6 +173,12 @@ try:
 except Exception as e:
     logger.error(f"Failed to parse APP_CONFIGS environment variable as JSON: {e}")
     APP_CONFIGS = []
+
+SESSION_VARIABLE_ATTRIBUTES = parse_session_variable_attributes(SESSION_VARIABLE_ATTRIBUTES_STR)
+if SESSION_VARIABLE_ATTRIBUTES:
+    logger.info(
+        f"Allowlisted session variable attributes: {sorted(SESSION_VARIABLE_ATTRIBUTES.items())}"
+    )
 
 _startup_endpoint = resolve_otlp_traces_endpoint()
 _startup_capture_content = resolve_capture_content(
@@ -931,6 +960,7 @@ def handle_event():
         extra_root_attributes=extra_root_attrs,
         capture_content=capture_content,
         use_otel_span_names=OTEL_GENAI_SPAN_NAMES,
+        session_variable_attributes=SESSION_VARIABLE_ATTRIBUTES,
     )
     resource_attrs = build_otlp_resource_attributes(
         conv=conv,

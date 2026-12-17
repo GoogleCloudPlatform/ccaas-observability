@@ -27,7 +27,7 @@ This module deploys the **CXAS Tracer** (`ces-tracer`) — a lightweight, secure
 
 * **Audit log volume and cost:** Data Read / Data Write audit logs apply to **all** Dialogflow API calls in the project, not only those of traced conversations. Streaming methods such as `BidiStreamingAnalyzeContent` and `AnalyzeContent` can produce a large number of entries per conversation, which increases Cloud Logging ingestion and storage cost. Consider adding [exclusion filters](https://cloud.google.com/logging/docs/routing/overview#exclusions) on the `_Default` sink for entries the tracer does not need, and estimate the impact on a representative traffic sample first.
 * **Conversation content in logs:** Dialogflow Data Access audit logs can contain request/response payloads, including end-user utterances and agent responses. They are retained according to the destination log bucket's retention policy (30 days for `_Default` by default) and are readable by anyone with `roles/logging.privateLogViewer` on the project.
-* **Conversation content in Cloud Trace:** By default (`redact_pii = true`), user utterances are omitted from turn span display names, GenAI content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) are suppressed regardless of `genai_capture_content`, query parameters are stripped from `url.full`, and remaining span attributes with known sensitive keys (e.g. `user_input`, `input`, `output`, `text`, `transcript`, `utterance`, `phone_number`, `email`, `request_body`, `response_body`) and supervisor detection details are replaced with `<REDACTED>`. Redaction is best-effort and key-based for non-GenAI attributes. Setting `redact_pii = false` writes utterances, full attribute values, and (unless `genai_capture_content = "NO_CONTENT"`) structured `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result` to the trace backend, visible to anyone with trace read access (e.g. `roles/cloudtrace.user`); only do this if all of them may see conversation content. Cloud Trace retains spans for 30 days.
+* **Conversation content in Cloud Trace:** By default (`redact_pii = true`), user utterances are omitted from turn span display names, GenAI content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) are suppressed regardless of `genai_capture_content`, query parameters are stripped from `url.full`, and remaining span attributes with known sensitive keys (e.g. `user_input`, `input`, `output`, `text`, `transcript`, `utterance`, `phone_number`, `email`, `request_body`, `response_body`) and supervisor detection details are replaced with `<REDACTED>`. Redaction is best-effort and key-based for non-GenAI attributes. Note that CXAS session variables explicitly allowlisted via `session_variable_attributes` are **not** redacted when `redact_pii = true`, because they are opt-in operational fields (such as telephony call correlation IDs); only allowlist variables safe to expose to trace readers. Setting `redact_pii = false` writes utterances, full attribute values, and (unless `genai_capture_content = "NO_CONTENT"`) structured `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result` to the trace backend, visible to anyone with trace read access (e.g. `roles/cloudtrace.user`); only do this if all of them may see conversation content. Cloud Trace retains spans for 30 days.
 
 ---
 
@@ -98,6 +98,7 @@ terraform apply
 | **otlp_service_name** | `string` | Optional OpenTelemetry `service.name` resource attribute (`OTEL_SERVICE_NAME`). Defaults to `service_name`. | `null` | no |
 | **genai_capture_content** | `string` | Optional OpenTelemetry GenAI content capture mode (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`: `NO_CONTENT`, `SPAN_ONLY`, `EVENT_ONLY`, `SPAN_AND_EVENT`) controlling `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result`. Defaults to `SPAN_ONLY` when `redact_pii = false` and is always suppressed when `redact_pii = true`. | `null` | no |
 | **genai_span_names** | `bool` | When `true` (`OTEL_GENAI_SPAN_NAMES=true`), uses strict OpenTelemetry GenAI span names (`invoke_agent <agent>`, `realtime_inference <model>`, `execute_tool <tool>`, `tools/call <tool>`, `user_speech`) instead of human-readable CXAS names. | `false` | no |
+| **session_variable_attributes** | `map(string)` | Optional allowlist mapping CXAS session variable names or dot-paths (e.g. `x-headers.x-call-correlation-id`, `route`) to custom attribute names recorded on the Conversation root span. Explicitly allowlisted variables are emitted even when `redact_pii = true`; missing or empty values are omitted. Lookup inside `x-headers` is case-insensitive. | `{}` | no |
 
 ## Outputs
 
@@ -160,6 +161,27 @@ ces_tracer = {
 ```
 
 > **Note on custom OTLP endpoints:** When `otlp_endpoint` targets a non-Google host, `ces-tracer` does **not** attach Google ADC Bearer tokens, automatically skips the Cloud Trace v1 `skip_if_trace_exists` check, and sends unauthenticated OTLP/HTTP requests directly to your collector.
+
+### Exposing Allowlisted Session Variables as Root Span Attributes
+
+To make specific CXAS session variables (such as telephony SIP correlation headers or routing flags) queryable on the Conversation root span while keeping `redact_pii = true` for conversation content, configure `session_variable_attributes`:
+
+```hcl
+enable_ces_tracer = true
+
+ces_tracer = {
+  project_id = "my-ces-project"
+  region     = "europe-west1"
+  image_url  = "europe-west1-docker.pkg.dev/my-ces-project/my-repo/ces-tracer:latest"
+
+  session_variable_attributes = {
+    "x-headers.x-call-correlation-id" = "call.correlation_id"
+    "route"                           = "ces.session.route"
+  }
+}
+```
+
+The tracer merges `defaultVariables` and `updatedVariables` across all conversation turns in chronological order, looks up only the allowlisted keys/dot-paths (case-insensitively inside `x-headers`), omits missing or empty values, and attaches the mapped attributes to the Conversation root span.
 
 ---
 
