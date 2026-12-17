@@ -69,6 +69,7 @@ resource "google_logging_metric" "metadata_chats_escalated" {
     resource.type="contactcenteraiplatform.googleapis.com/ContactCenter"
     logName:"/logs/${var.custom_log_name}"
     jsonPayload.event.name=("session_transfer_started" OR "chat_queued")
+    jsonPayload.event.payload.chat:*
   EOT
 
   metric_descriptor {
@@ -149,6 +150,7 @@ resource "google_logging_metric" "metadata_chat_wait_duration" {
     resource.type="contactcenteraiplatform.googleapis.com/ContactCenter"
     logName:"/logs/${var.custom_log_name}"
     jsonPayload.event.name="session_transfer_connected"
+    jsonPayload.event.payload.chat:*
     jsonPayload.event.payload.transfer.wait_duration:*
   EOT
 

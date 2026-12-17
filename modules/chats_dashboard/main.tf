@@ -134,7 +134,7 @@ resource "google_monitoring_dashboard" "chats" {
                             }
                         }
                     },
-                    "title": "Current Escalated Call Rate (5 min window)"
+                    "title": "Current Escalated Chat Rate (5 min window)"
                 },
                 "width": 16,
                 "xPos": 20,
