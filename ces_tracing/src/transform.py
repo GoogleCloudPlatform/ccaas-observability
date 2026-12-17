@@ -1458,6 +1458,132 @@ def _convert_children(
     return spans
 
 
+def _merge_session_var_dict(target: Dict[str, Any], updates: Dict[str, Any]) -> None:
+    """Recursively merges nested dict session variables without mutating input dicts."""
+    for k, v in updates.items():
+        if isinstance(v, dict) and isinstance(target.get(k), dict):
+            merged_child = dict(target[k])
+            _merge_session_var_dict(merged_child, v)
+            target[k] = merged_child
+        elif isinstance(v, dict):
+            merged_child = {}
+            _merge_session_var_dict(merged_child, v)
+            target[k] = merged_child
+        else:
+            target[k] = v
+
+
+def extract_session_variables(conv: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Reconstructs the final CES session variable state by merging turn variable chunks in order."""
+    variables: Dict[str, Any] = {}
+    if not isinstance(conv, dict):
+        return variables
+    for turn in conv.get("turns") or []:
+        if not isinstance(turn, dict):
+            continue
+        for msg in turn.get("messages") or []:
+            if not isinstance(msg, dict):
+                continue
+            for chunk in msg.get("chunks") or []:
+                if not isinstance(chunk, dict):
+                    continue
+                for chunk_key in ("defaultVariables", "updatedVariables"):
+                    var_map = chunk.get(chunk_key)
+                    if isinstance(var_map, dict):
+                        _merge_session_var_dict(variables, var_map)
+    return variables
+
+
+def _dict_lookup(
+    mapping: Dict[str, Any], key: str, case_insensitive: bool = False
+) -> Tuple[bool, Any]:
+    """Looks up key in mapping, optionally falling back to a case-insensitive match."""
+    if key in mapping:
+        return True, mapping[key]
+    if case_insensitive:
+        key_lower = key.lower()
+        for existing_key, val in mapping.items():
+            if isinstance(existing_key, str) and existing_key.lower() == key_lower:
+                return True, val
+    return False, None
+
+
+def _resolve_session_variable_path(
+    variables: Dict[str, Any], source_path: str
+) -> Tuple[bool, Any]:
+    """Resolves a top-level session variable key or dot-separated path (e.g. 'x-headers.x-call-correlation-id').
+
+    Keys inside 'x-headers' support case-insensitive fallback because SIP/HTTP header casing varies.
+    """
+    if source_path in variables:
+        return True, variables[source_path]
+
+    segments = source_path.split(".")
+    current: Any = variables
+    in_x_headers = False
+    for idx, seg in enumerate(segments):
+        if not isinstance(current, dict):
+            return False, None
+        # Check remaining suffix directly first (supports header names that themselves contain dots).
+        if idx < len(segments) - 1:
+            remaining = ".".join(segments[idx:])
+            found_rem, val_rem = _dict_lookup(
+                current, remaining, case_insensitive=in_x_headers
+            )
+            if found_rem:
+                return True, val_rem
+        found, next_val = _dict_lookup(
+            current,
+            seg,
+            case_insensitive=in_x_headers or (idx == 0 and seg.lower() == "x-headers"),
+        )
+        if not found:
+            return False, None
+        if idx == 0 and seg.lower() == "x-headers":
+            in_x_headers = True
+        current = next_val
+    return True, current
+
+
+def extract_allowlisted_session_attributes(
+    conv: Optional[Dict[str, Any]],
+    session_variable_attributes: Optional[Dict[str, str]],
+) -> Dict[str, Any]:
+    """Extracts explicitly allowlisted CES session variables mapped to custom span attribute names.
+
+    Explicitly allowlisted variables bypass redact_pii because they are opt-in operational fields
+    (such as telephony correlation IDs). Missing, None, or empty string values are omitted.
+    """
+    if not isinstance(session_variable_attributes, dict) or not session_variable_attributes:
+        return {}
+
+    variables = extract_session_variables(conv)
+    if not variables:
+        return {}
+
+    extracted: Dict[str, Any] = {}
+    for raw_source, raw_target in session_variable_attributes.items():
+        if not isinstance(raw_source, str):
+            continue
+        source = raw_source.strip()
+        if not source:
+            continue
+        target = (
+            raw_target.strip()
+            if isinstance(raw_target, str) and raw_target.strip()
+            else f"ces.session.variable.{source}"
+        )
+        found, value = _resolve_session_variable_path(variables, source)
+        if not found or value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        converted_val = convert_attribute_value(value, key=target, redact_pii=False)
+        if converted_val is not None:
+            extracted[target] = converted_val
+    return extracted
+
+
 def convert_to_trace_spans(
     conv: Dict[str, Any],
     log_entries: Optional[List[Dict[str, Any]]],
@@ -1469,6 +1595,7 @@ def convert_to_trace_spans(
     extra_root_attributes: Optional[Dict[str, Any]] = None,
     capture_content: Optional[bool] = None,
     use_otel_span_names: bool = False,
+    session_variable_attributes: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Converts a CES Conversation and correlated Cloud Logging entries into OTLP trace spans.
 
@@ -1578,6 +1705,10 @@ def convert_to_trace_spans(
             converted_val = convert_attribute_value(v, key=k, redact_pii=redact_pii)
             if converted_val is not None:
                 root_attrs[k] = converted_val
+    if session_variable_attributes:
+        root_attrs.update(
+            extract_allowlisted_session_attributes(conv, session_variable_attributes)
+        )
 
     if use_otel_span_names:
         root_display_name = (

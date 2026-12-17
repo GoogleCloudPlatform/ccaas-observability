@@ -838,6 +838,82 @@ class TestOtlpExport(unittest.TestCase):
         )
         self.assertEqual(res_map["gen_ai.main_agent.name"], {"stringValue": "root_agent"})
 
+    def test_parse_session_variable_attributes(self):
+        self.assertEqual(main.parse_session_variable_attributes(""), {})
+        self.assertEqual(main.parse_session_variable_attributes("   "), {})
+        self.assertEqual(main.parse_session_variable_attributes("{not-json"), {})
+        self.assertEqual(main.parse_session_variable_attributes('["route"]'), {})
+        self.assertEqual(
+            main.parse_session_variable_attributes(
+                json.dumps(
+                    {
+                        " x-headers.x-call-correlation-id ": " call.correlation_id ",
+                        "route": "ces.route",
+                        "  ": "ignored",
+                        "fallback_var": "",
+                    }
+                )
+            ),
+            {
+                "x-headers.x-call-correlation-id": "call.correlation_id",
+                "route": "ces.route",
+                "fallback_var": "",
+            },
+        )
+
+    def test_handle_event_forwards_session_variable_attributes_to_root_span(self):
+        conv = self._conv()
+        conv["turns"] = [
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "chunks": [
+                            {
+                                "defaultVariables": {
+                                    "x-headers": {"X-Call-Correlation-Id": "corr-999"},
+                                    "route": "billing",
+                                    "unlisted_pii": "secret-value",
+                                }
+                            }
+                        ],
+                    }
+                ],
+                "rootSpan": {
+                    "name": "Turn",
+                    "startTime": "2026-10-02T10:00:01Z",
+                    "endTime": "2026-10-02T10:00:04Z",
+                    "attributes": {},
+                    "childSpans": [],
+                },
+            }
+        ]
+        with patch.object(main, "REDACT_PII", True), \
+                patch.object(
+                    main,
+                    "SESSION_VARIABLE_ATTRIBUTES",
+                    {
+                        "x-headers.x-call-correlation-id": "call.correlation_id",
+                        "route": "ces.route",
+                    },
+                ), \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_dialogflow_logs", return_value=[]), \
+                patch("main.trace_exists", return_value=False), \
+                patch("main.fetch_ces_conversation", return_value=conv), \
+                patch("main.fetch_incoming_call_logs", return_value=[]), \
+                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = self._invoke_endpoint(self._audit_event("sess-var-attrs"))
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        written_spans = mock_write.call_args[0][1]
+        root_span = next(s for s in written_spans if s["parent_span_id"] == "")
+        self.assertEqual(root_span["attributes"]["call.correlation_id"], "corr-999")
+        self.assertEqual(root_span["attributes"]["ces.route"], "billing")
+        self.assertNotIn("secret-value", json.dumps(root_span["attributes"]))
+
 
 if __name__ == "__main__":
     unittest.main()

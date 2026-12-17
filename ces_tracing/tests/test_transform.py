@@ -34,8 +34,10 @@ from transform import (
     convert_attribute_value,
     convert_to_trace_spans,
     datetime_to_unix_nano,
+    extract_allowlisted_session_attributes,
     extract_ces_span_status,
     extract_complete_conversation_event,
+    extract_session_variables,
     extract_turn_genai_messages,
     format_ces_display_name,
     format_span_for_otlp_json,
@@ -1641,6 +1643,239 @@ class TestCESTransform(unittest.TestCase):
                 }
             },
         )
+
+    def test_extract_session_variables_merges_turns_without_mutating_input(self):
+        original_x_headers = {
+            "X-Call-Correlation-Id": "corr-001",
+            "x-initial": "keep",
+        }
+        conv = {
+            "turns": [
+                {
+                    "messages": [
+                        {
+                            "chunks": [
+                                {
+                                    "defaultVariables": {
+                                        "route": "initial",
+                                        "x-headers": original_x_headers,
+                                        "session_metadata": {
+                                            "client_metadata": {"visitor_id": "v1"},
+                                            "tier": "gold",
+                                        },
+                                    }
+                                },
+                                {
+                                    "updatedVariables": {
+                                        "x-headers": {
+                                            "x-added": "extra",
+                                            "X-Vendor.Trace.Id": "vt-42",
+                                        },
+                                    }
+                                },
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "messages": [
+                        {
+                            "chunks": [
+                                {
+                                    "updatedVariables": {
+                                        "route": "billing",
+                                        "session_metadata": {
+                                            "client_metadata": {"visitor_id": "v2"},
+                                        },
+                                        "is_verified": False,
+                                        "retry_count": 0,
+                                        "empty_str": "   ",
+                                        "null_val": None,
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+            ]
+        }
+
+        merged = extract_session_variables(conv)
+        self.assertEqual(merged["route"], "billing")
+        self.assertEqual(
+            merged["x-headers"],
+            {
+                "X-Call-Correlation-Id": "corr-001",
+                "x-initial": "keep",
+                "x-added": "extra",
+                "X-Vendor.Trace.Id": "vt-42",
+            },
+        )
+        self.assertEqual(
+            merged["session_metadata"],
+            {"client_metadata": {"visitor_id": "v2"}, "tier": "gold"},
+        )
+        self.assertFalse(merged["is_verified"])
+        self.assertEqual(merged["retry_count"], 0)
+        # Ensure original conversation dict was not mutated
+        self.assertEqual(
+            original_x_headers,
+            {"X-Call-Correlation-Id": "corr-001", "x-initial": "keep"},
+        )
+
+    def test_extract_allowlisted_session_attributes_paths_and_types(self):
+        conv = {
+            "turns": [
+                {
+                    "messages": [
+                        {
+                            "chunks": [
+                                {
+                                    "defaultVariables": {
+                                        "route": "billing",
+                                        "x-headers": {
+                                            "X-Call-Correlation-Id": "corr-abc-123",
+                                            "X-Vendor.Trace.Id": "vt-99",
+                                        },
+                                        "session_metadata": {
+                                            "client_metadata": {"visitor_id": "vis-7"}
+                                        },
+                                        "is_verified": False,
+                                        "retry_count": 0,
+                                        "confidence": 0.75,
+                                        "tags": ["voice", "eu"],
+                                        "blank": "   ",
+                                        "missing_null": None,
+                                        "unlisted_secret": "do-not-expose",
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+
+        attrs = extract_allowlisted_session_attributes(
+            conv,
+            {
+                "x-headers.x-call-correlation-id": "call.correlation_id",
+                "x-headers.x-vendor.trace.id": "vendor.trace_id",
+                "route": "ces.session.route",
+                "session_metadata.client_metadata.visitor_id": "session.visitor_id",
+                "is_verified": "ces.is_verified",
+                "retry_count": "ces.retry_count",
+                "confidence": "ces.confidence",
+                "tags": "ces.tags",
+                "blank": "ces.blank",
+                "missing_null": "ces.missing_null",
+                "does_not_exist": "ces.missing",
+                "x-headers.x-missing": "ces.missing_header",
+                "route ": "",  # blank target falls back to default prefix
+            },
+        )
+
+        self.assertEqual(attrs["call.correlation_id"], "corr-abc-123")
+        self.assertEqual(attrs["vendor.trace_id"], "vt-99")
+        self.assertEqual(attrs["ces.session.route"], "billing")
+        self.assertEqual(attrs["session.visitor_id"], "vis-7")
+        self.assertIs(attrs["ces.is_verified"], False)
+        self.assertEqual(attrs["ces.retry_count"], 0)
+        self.assertEqual(attrs["ces.confidence"], 0.75)
+        self.assertEqual(attrs["ces.tags"], '["voice","eu"]')
+        self.assertEqual(attrs["ces.session.variable.route"], "billing")
+        self.assertNotIn("ces.blank", attrs)
+        self.assertNotIn("ces.missing_null", attrs)
+        self.assertNotIn("ces.missing", attrs)
+        self.assertNotIn("ces.missing_header", attrs)
+        self.assertNotIn("unlisted_secret", attrs)
+
+    def test_convert_to_trace_spans_session_vars_on_root_span_bypass_redact_pii(self):
+        conv = {
+            "name": "projects/p/locations/eu/apps/app1/conversations/sess-sv",
+            "startTime": "2026-10-02T10:00:00Z",
+            "endTime": "2026-10-02T10:00:05Z",
+            "entryAgent": "projects/p/locations/eu/apps/app1/agents/root",
+            "turns": [
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "chunks": [
+                                {"text": "My email is alice@example.com"},
+                                {
+                                    "defaultVariables": {
+                                        "x-headers": {
+                                            "X-Call-Correlation-Id": "corr-555",
+                                        },
+                                        "route": "initial",
+                                        "phone_number": "+15550001111",
+                                    }
+                                },
+                                {
+                                    "updatedVariables": {
+                                        "route": "support",
+                                        "account_ref": "acct-999",
+                                    }
+                                },
+                            ],
+                        }
+                    ],
+                    "rootSpan": {
+                        "name": "Turn",
+                        "startTime": "2026-10-02T10:00:01Z",
+                        "endTime": "2026-10-02T10:00:04Z",
+                        "attributes": {"user_input": "My email is alice@example.com"},
+                        "childSpans": [],
+                    },
+                }
+            ],
+        }
+
+        spans = convert_to_trace_spans(
+            conv,
+            log_entries=[],
+            incoming_call_entries=[],
+            ces_response_entries=[],
+            project_id="my-proj",
+            session_id="sess-sv",
+            redact_pii=True,
+            session_variable_attributes={
+                "x-headers.x-call-correlation-id": "call.correlation_id",
+                "route": "ces.session.route",
+                # Even if a target key happens to collide with a PII key name, explicit allowlist wins
+                "account_ref": "phone_number",
+            },
+        )
+        root_span = next(s for s in spans if s["parent_span_id"] == "")
+        turn_span = next(s for s in spans if s["display_name"].startswith("Turn"))
+
+        # Allowlisted variables appear on root span unredacted
+        self.assertEqual(root_span["attributes"]["call.correlation_id"], "corr-555")
+        self.assertEqual(root_span["attributes"]["ces.session.route"], "support")
+        self.assertEqual(root_span["attributes"]["phone_number"], "acct-999")
+
+        # Unlisted session variable value never leaks, and turn content stays redacted
+        for span in spans:
+            self.assertNotIn("+15550001111", json.dumps(span["attributes"]))
+        self.assertEqual(turn_span["display_name"], "Turn 1")
+        self.assertEqual(turn_span["attributes"]["user_input"], "<REDACTED>")
+        self.assertNotIn("gen_ai.input.messages", turn_span["attributes"])
+
+        # Empty allowlist adds nothing
+        spans_default = convert_to_trace_spans(
+            conv,
+            log_entries=[],
+            incoming_call_entries=[],
+            ces_response_entries=[],
+            project_id="my-proj",
+            session_id="sess-sv",
+            redact_pii=True,
+        )
+        root_default = next(s for s in spans_default if s["parent_span_id"] == "")
+        self.assertNotIn("call.correlation_id", root_default["attributes"])
+        self.assertNotIn("ces.session.route", root_default["attributes"])
+        self.assertNotIn("phone_number", root_default["attributes"])
 
 
 if __name__ == "__main__":

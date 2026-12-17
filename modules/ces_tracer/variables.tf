@@ -175,3 +175,15 @@ variable "genai_span_names" {
   description = "When true (OTEL_GENAI_SPAN_NAMES=true), uses strict OpenTelemetry GenAI span names (e.g. 'invoke_agent <agent>', 'realtime_inference <model>', 'execute_tool <tool>', 'tools/call <tool>', 'user_speech') instead of human-readable CXAS names (e.g. 'OpenApiTool (<tool>)', 'LLM (<agent>)')."
   default     = false
 }
+
+variable "session_variable_attributes" {
+  type        = map(string)
+  description = "Optional allowlist mapping CXAS session variable names or dot-paths (e.g. 'x-headers.x-call-correlation-id' or 'route') to custom attribute names recorded on the Conversation root span (e.g. 'call.correlation_id'). Explicitly allowlisted variables are emitted even when redact_pii = true; missing or empty values are omitted. Lookup inside 'x-headers' is case-insensitive."
+  default     = {}
+  validation {
+    condition = alltrue([
+      for k, v in var.session_variable_attributes : trimspace(k) != "" && trimspace(v) != ""
+    ])
+    error_message = "Every key and value in session_variable_attributes must be a non-empty string."
+  }
+}
