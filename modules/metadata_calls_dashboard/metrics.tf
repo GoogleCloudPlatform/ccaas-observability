@@ -87,6 +87,7 @@ resource "google_logging_metric" "metadata_calls_transferred" {
     resource.type="contactcenteraiplatform.googleapis.com/ContactCenter"
     logName:"/logs/${var.custom_log_name}"
     jsonPayload.event.name=("session_transfer_started" OR "call_queued")
+    jsonPayload.event.payload.call:*
   EOT
 
 
@@ -168,6 +169,7 @@ resource "google_logging_metric" "metadata_call_queue_duration" {
     resource.type="contactcenteraiplatform.googleapis.com/ContactCenter"
     logName:"/logs/${var.custom_log_name}"
     jsonPayload.event.name="queue_entry_completed"
+    jsonPayload.event.payload.call:*
     jsonPayload.event.payload.queue_entry.queue_duration:*
   EOT
 

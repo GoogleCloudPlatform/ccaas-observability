@@ -12,6 +12,8 @@
     *   **State Bucket Public Access Prevention:** Defaults the interaction state GCS bucket to `public_access_prevention = "enforced"` (configurable via `state_bucket.public_access_prevention`).
 *   **Cloud Run Network Controls (`modules/ces_tracer`, `modules/metadata_logger`):**
     *   **Optional VPC Egress & Ingress Restrictions:** Adds `vpc_access` (Direct VPC Egress or Serverless VPC Access connector) and `ingress` inputs to both Cloud Run services for VPC Service Controls and Organization Policy (`allowedVPCEgress`, `allowedIngress`) compliance.
+*   **Dashboards (`modules/metadata_calls_dashboard`, `modules/metadata_chats_dashboard`, `modules/chats_dashboard`):**
+    *   **Cross-Channel Metric Isolation & Title Fix:** Scoped shared transfer and queue-duration metadata metrics (`ccaas_metadata_calls_transferred`, `ccaas_metadata_call_queue_duration`, `ccaas_metadata_chats_escalated`, `ccaas_metadata_chat_wait_duration`) to their respective channel so call events no longer leak onto the Chats dashboard (and vice versa), and fixed the `"Current Escalated Chat Rate"` gauge title on the Chats Monitoring dashboard.
 
 **Rollout & Upgrade Instructions**
 *   **CXAS Tracer:** Enable `telemetry.googleapis.com` if `enable_apis = false` (already covered by `roles/cloudtrace.agent`), rebuild and push the `ces-tracer` image (`ces_tracing/build_and_push.sh`), update `ces_tracer.image_url` (plus any optional inputs such as `otlp_endpoint`, `session_variable_attributes`, `vpc_access`, or `ingress`), and run `terraform apply`. Legacy raw CES attribute keys (`model`, `input token count`, `output token count`, `name`, `args`, `response`) are replaced by standard `gen_ai.*`, `server.*`, and `url.full` keys — update saved Trace filters accordingly.
