@@ -171,26 +171,20 @@ class TestCESTracerMain(unittest.TestCase):
             return str(result), 200
 
     @patch("main.write_trace_spans")
-    @patch("main.fetch_ces_response_logs")
-    @patch("main.fetch_incoming_call_logs")
+    @patch("main.fetch_conversation_logs")
     @patch("main.fetch_ces_conversation")
     @patch("main.fetch_conversation_profile")
-    @patch("main.fetch_dialogflow_logs")
     @patch("main.get_authorized_session")
     def test_handle_event_dynamic_conversation_profile_resolution(
         self,
         mock_auth_session,
-        mock_df_logs,
         mock_fetch_profile,
         mock_fetch_conv,
-        mock_inc_logs,
-        mock_ces_logs,
+        mock_conv_logs,
         mock_write_spans,
     ):
         mock_auth_session.return_value = (MagicMock(), "default-df-proj")
-        mock_df_logs.return_value = []
-        mock_inc_logs.return_value = []
-        mock_ces_logs.return_value = []
+        mock_conv_logs.return_value = ([], [], [])
         mock_write_spans.return_value = True
 
         # ConversationProfile dynamically points to a CES App
@@ -244,16 +238,19 @@ class TestCESTracerMain(unittest.TestCase):
         mock_write_spans.assert_called_once()
 
     @patch("main.fetch_conversation_profile")
+    @patch("main.fetch_conversation_logs")
     @patch("main.fetch_dialogflow_logs")
     @patch("main.get_authorized_session")
     def test_handle_event_skips_non_ces_dialogflow_cx_agent(
         self,
         mock_auth_session,
         mock_df_logs,
+        mock_conv_logs,
         mock_fetch_profile,
     ):
         mock_auth_session.return_value = (MagicMock(), "default-df-proj")
         mock_df_logs.return_value = []
+        mock_conv_logs.return_value = ([], [], [])
 
         # ConversationProfile points to a standard Dialogflow CX agent (/agents/), not a CES app (/apps/)
         mock_fetch_profile.return_value = {
@@ -280,26 +277,21 @@ class TestCESTracerMain(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Skipped non-CES conversation", body)
         mock_df_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
 
     @patch("main.write_trace_spans")
-    @patch("main.fetch_ces_response_logs")
-    @patch("main.fetch_incoming_call_logs")
+    @patch("main.fetch_conversation_logs")
     @patch("main.fetch_ces_conversation")
-    @patch("main.fetch_dialogflow_logs")
     @patch("main.get_authorized_session")
     def test_handle_event_static_app_config_override(
         self,
         mock_auth_session,
-        mock_df_logs,
         mock_fetch_conv,
-        mock_inc_logs,
-        mock_ces_logs,
+        mock_conv_logs,
         mock_write_spans,
     ):
         mock_auth_session.return_value = (MagicMock(), "default-df-proj")
-        mock_df_logs.return_value = []
-        mock_inc_logs.return_value = []
-        mock_ces_logs.return_value = []
+        mock_conv_logs.return_value = ([], [], [])
         mock_write_spans.return_value = True
 
         mock_fetch_conv.return_value = {
@@ -434,12 +426,13 @@ class TestIdempotencyGuard(unittest.TestCase):
         self.assertFalse(main.trace_exists(session, "proj", "abc", "sess-1"))
 
     @patch("main.write_trace_spans")
+    @patch("main.fetch_conversation_logs", return_value=([], [], []))
     @patch("main.fetch_ces_conversation")
     @patch("main.trace_exists", return_value=True)
     @patch("main.fetch_dialogflow_logs", return_value=[])
     @patch("main.get_authorized_session")
     def test_skips_when_trace_already_exists(
-        self, mock_auth, mock_df_logs, mock_exists, mock_fetch_conv, mock_write
+        self, mock_auth, mock_df_logs, mock_exists, mock_fetch_conv, mock_conv_logs, mock_write
     ):
         mock_auth.return_value = (MagicMock(), "default-df-proj")
         body, status = self._invoke_endpoint(self._audit_event("sess-dup"))
@@ -447,18 +440,17 @@ class TestIdempotencyGuard(unittest.TestCase):
         self.assertIn("already exists", body)
         mock_exists.assert_called_once()
         mock_df_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
         mock_fetch_conv.assert_not_called()
         mock_write.assert_not_called()
 
     @patch("main.write_trace_spans", return_value=True)
-    @patch("main.fetch_ces_response_logs", return_value=[])
-    @patch("main.fetch_incoming_call_logs", return_value=[])
+    @patch("main.fetch_conversation_logs", return_value=([], [], []))
     @patch("main.fetch_ces_conversation")
     @patch("main.trace_exists", return_value=False)
-    @patch("main.fetch_dialogflow_logs", return_value=[])
     @patch("main.get_authorized_session")
     def test_writes_when_trace_missing(
-        self, mock_auth, _mock_df_logs, mock_exists, mock_fetch_conv, _inc, _ces, mock_write
+        self, mock_auth, mock_exists, mock_fetch_conv, _mock_conv_logs, mock_write
     ):
         mock_auth.return_value = (MagicMock(), "default-df-proj")
         mock_fetch_conv.return_value = self._conv()
@@ -469,14 +461,12 @@ class TestIdempotencyGuard(unittest.TestCase):
         mock_write.assert_called_once()
 
     @patch("main.write_trace_spans", return_value=True)
-    @patch("main.fetch_ces_response_logs", return_value=[])
-    @patch("main.fetch_incoming_call_logs", return_value=[])
+    @patch("main.fetch_conversation_logs", return_value=([], [], []))
     @patch("main.fetch_ces_conversation")
     @patch("main.trace_exists", return_value=True)
-    @patch("main.fetch_dialogflow_logs", return_value=[])
     @patch("main.get_authorized_session")
     def test_force_direct_invocation_bypasses_guard(
-        self, mock_auth, _mock_df_logs, mock_exists, mock_fetch_conv, _inc, _ces, mock_write
+        self, mock_auth, mock_exists, mock_fetch_conv, _mock_conv_logs, mock_write
     ):
         mock_auth.return_value = (MagicMock(), "default-df-proj")
         mock_fetch_conv.return_value = self._conv()
@@ -506,11 +496,9 @@ class TestTraceWriteErrorHandling(unittest.TestCase):
 
     def _run_with_write_error(self, error):
         with patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
-                patch("main.fetch_dialogflow_logs", return_value=[]), \
                 patch("main.trace_exists", return_value=False), \
                 patch("main.fetch_ces_conversation", return_value=self._conv()), \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])), \
                 patch("main.write_trace_spans", side_effect=error) as mock_write:
             body, status = self._invoke_endpoint(self._audit_event("sess-err"))
             mock_write.assert_called_once()
@@ -597,19 +585,17 @@ class TestProjectNumberNormalization(unittest.TestCase):
 
     def test_handler_uses_resolved_project_id_for_logs_and_trace(self):
         with patch("main.get_authorized_session", return_value=(MagicMock(), "my-proj")), \
-                patch("main.fetch_dialogflow_logs", return_value=[]), \
                 patch("main.fetch_conversation_profile", return_value=self._numeric_profile()), \
                 patch("main.normalize_project_id", side_effect=lambda s, p: "my-proj" if p == "123456789012" else p), \
                 patch("main.trace_exists", return_value=False) as mock_exists, \
                 patch("main.fetch_ces_conversation", return_value=self._conv()) as mock_conv, \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]) as mock_ces_logs, \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])) as mock_conv_logs, \
                 patch("main.write_trace_spans", return_value=True) as mock_write:
             body, status = self._invoke_endpoint(self._numeric_agent_event())
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["trace_project_id"], "my-proj")
         self.assertEqual(mock_conv.call_args.kwargs["project_id"], "my-proj")
-        self.assertEqual(mock_ces_logs.call_args[0][1], "my-proj")
+        self.assertEqual(mock_conv_logs.call_args.kwargs["ces_project_id"], "my-proj")
         self.assertEqual(mock_exists.call_args[0][1], "my-proj")
         self.assertEqual(mock_write.call_args[0][0], "my-proj")
 
@@ -780,11 +766,9 @@ class TestOtlpExport(unittest.TestCase):
     def test_custom_otlp_endpoint_skips_cloud_trace_idempotency_guard(self):
         with patch.object(main, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://10.0.0.5:4318"), \
                 patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
-                patch("main.fetch_dialogflow_logs", return_value=[]), \
                 patch("main.trace_exists") as mock_exists, \
                 patch("main.fetch_ces_conversation", return_value=self._conv()), \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])), \
                 patch("main.write_trace_spans", return_value=True) as mock_write:
             body, status = self._invoke_endpoint(self._audit_event("sess-custom-otlp"))
         self.assertEqual(status, 200)
@@ -900,11 +884,9 @@ class TestOtlpExport(unittest.TestCase):
                     },
                 ), \
                 patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
-                patch("main.fetch_dialogflow_logs", return_value=[]), \
                 patch("main.trace_exists", return_value=False), \
                 patch("main.fetch_ces_conversation", return_value=conv), \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])), \
                 patch("main.write_trace_spans", return_value=True) as mock_write:
             body, status = self._invoke_endpoint(self._audit_event("sess-var-attrs"))
 
@@ -999,12 +981,10 @@ class TestOtlpExport(unittest.TestCase):
             sub_uuid: "Accounts Specialist",
         }
         with patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
-                patch("main.fetch_dialogflow_logs", return_value=[]), \
                 patch("main.trace_exists", return_value=False), \
                 patch("main.fetch_ces_conversation", return_value=conv), \
                 patch("main.fetch_ces_agent_display_names", return_value=agent_map), \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])), \
                 patch("main.write_trace_spans", return_value=True) as mock_write:
             body, status = self._invoke_endpoint(self._audit_event("sess-uuid-mcp"))
 
@@ -1055,8 +1035,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                 patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
                 patch("main.fetch_conversation_profile", return_value=dfcx_profile), \
                 patch("main.fetch_dialogflow_logs") as mock_df_logs, \
-                patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
-                patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                patch("main.fetch_conversation_logs") as mock_conv_logs, \
                 patch("main.fetch_ces_conversation") as mock_conv:
             body, status = self._invoke_endpoint(payload)
 
@@ -1064,8 +1043,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
         self.assertIn("Skipped non-CES conversation", body)
         mock_sleep.assert_not_called()
         mock_df_logs.assert_not_called()
-        mock_inc_logs.assert_not_called()
-        mock_ces_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
         mock_conv.assert_not_called()
 
     def test_duplicate_trace_skips_without_sleep_or_logging_reads(self):
@@ -1074,8 +1052,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                 patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
                 patch("main.trace_exists", return_value=True) as mock_exists, \
                 patch("main.fetch_dialogflow_logs") as mock_df_logs, \
-                patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
-                patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                patch("main.fetch_conversation_logs") as mock_conv_logs, \
                 patch("main.fetch_ces_conversation") as mock_conv:
             body, status = self._invoke_endpoint(self._audit_event("sess-dup-fast"))
 
@@ -1084,8 +1061,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
         mock_exists.assert_called_once()
         mock_sleep.assert_not_called()
         mock_df_logs.assert_not_called()
-        mock_inc_logs.assert_not_called()
-        mock_ces_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
         mock_conv.assert_not_called()
 
     def test_missing_or_empty_ces_conversation_skips_without_sleep_or_logging_reads(self):
@@ -1099,8 +1075,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                     patch("main.trace_exists", return_value=False), \
                     patch("main.fetch_ces_conversation", return_value=conv_result), \
                     patch("main.fetch_dialogflow_logs") as mock_df_logs, \
-                    patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
-                    patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                    patch("main.fetch_conversation_logs") as mock_conv_logs, \
                     patch("main.write_trace_spans") as mock_write:
                 body, status = self._invoke_endpoint(self._audit_event("sess-empty"))
 
@@ -1108,8 +1083,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
             self.assertIn(expected_msg, body)
             mock_sleep.assert_not_called()
             mock_df_logs.assert_not_called()
-            mock_inc_logs.assert_not_called()
-            mock_ces_logs.assert_not_called()
+            mock_conv_logs.assert_not_called()
             mock_write.assert_not_called()
 
     def test_valid_ces_call_sleeps_right_before_logging_reads_after_get_conversation(self):
@@ -1127,15 +1101,16 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                 patch("main.trace_exists", side_effect=record("trace_exists", False)), \
                 patch("main.fetch_ces_conversation", side_effect=record("get_conv", self._conv())), \
                 patch("main.fetch_ces_agent_display_names", side_effect=record("list_agents", {})), \
-                patch("main.fetch_dialogflow_logs", side_effect=record("df_logs", [])), \
-                patch("main.fetch_incoming_call_logs", side_effect=record("inc_logs", [])), \
-                patch("main.fetch_ces_response_logs", side_effect=record("ces_logs", [])), \
+                patch("main.fetch_conversation_logs", side_effect=record("conv_logs", ([], [], []))) as mock_conv_logs, \
                 patch("main.write_trace_spans", side_effect=record("write_spans", True)):
             body, status = self._invoke_endpoint(self._audit_event("sess-order"))
 
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["status"], "ok")
         mock_sleep.assert_called_once()
+        self.assertTrue(mock_conv_logs.call_args.kwargs["include_audit"])
+        self.assertIsNotNone(mock_conv_logs.call_args.kwargs["start_time"])
+        self.assertIsNotNone(mock_conv_logs.call_args.kwargs["end_time"])
         self.assertEqual(
             call_order,
             [
@@ -1143,9 +1118,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                 "get_conv",
                 "list_agents",
                 "sleep",
-                "df_logs",
-                "inc_logs",
-                "ces_logs",
+                "conv_logs",
                 "write_spans",
             ],
         )
@@ -1186,8 +1159,7 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
                 patch("main.fetch_ces_conversation", return_value=self._conv()), \
                 patch("main.fetch_ces_agent_display_names", return_value={}), \
                 patch("main.fetch_dialogflow_logs", return_value=[create_audit_entry]) as mock_df_logs, \
-                patch("main.fetch_incoming_call_logs", return_value=[]), \
-                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.fetch_conversation_logs", return_value=([], [], [])) as mock_conv_logs, \
                 patch("main.write_trace_spans", return_value=True) as mock_write:
             body, status = self._invoke_endpoint(event_without_profile)
 
@@ -1195,10 +1167,166 @@ class TestHandleEventShortCircuiting(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "ok")
         mock_sleep.assert_called_once_with(2.0)
         mock_df_logs.assert_called_once()
+        mock_conv_logs.assert_called_once()
+        self.assertFalse(mock_conv_logs.call_args.kwargs["include_audit"])
         written_spans = mock_write.call_args[0][1]
         span_names = [s["display_name"] for s in written_spans]
         self.assertIn("CreateConversation", span_names)
         self.assertIn("CompleteConversation", span_names)
+
+
+class TestBatchedLogFetching(unittest.TestCase):
+    """Tests for batched Cloud Logging queries, stream partitioning, and timestamp windows."""
+
+    @staticmethod
+    def _ok_resp(entries):
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"entries": entries}
+        return resp
+
+    def test_same_project_combines_all_three_streams_into_one_query(self):
+        session = MagicMock()
+        audit_entry = {
+            "logName": "projects/proj-a/logs/cloudaudit.googleapis.com%2Fdata_access",
+            "insertId": "a1",
+        }
+        incoming_entry = {
+            "logName": "projects/proj-a/logs/dialogflow.googleapis.com%2Fincoming_call",
+            "insertId": "i1",
+        }
+        ces_entry = {
+            "logName": "projects/proj-a/logs/ces.googleapis.com%2Fresponses",
+            "insertId": "c1",
+        }
+        session.post.return_value = self._ok_resp([audit_entry, incoming_entry, ces_entry])
+
+        audit, incoming, ces = main.fetch_conversation_logs(
+            session,
+            df_project_id="proj-a",
+            ces_project_id="proj-a",
+            session_id="sess-1",
+            start_time="2026-10-02T09:45:00Z",
+            end_time="2026-10-02T10:15:00Z",
+        )
+
+        self.assertEqual(session.post.call_count, 1)
+        req_body = session.post.call_args.kwargs["json"]
+        self.assertEqual(req_body["resourceNames"], ["projects/proj-a"])
+        flt = req_body["filter"]
+        self.assertIn('timestamp>="2026-10-02T09:45:00Z"', flt)
+        self.assertIn('timestamp<="2026-10-02T10:15:00Z"', flt)
+        self.assertIn("cloudaudit.googleapis.com%2Fdata_access", flt)
+        self.assertIn("dialogflow.googleapis.com%2Fincoming_call", flt)
+        self.assertIn("ces.googleapis.com%2Fresponses", flt)
+        self.assertEqual(audit, [audit_entry])
+        self.assertEqual(incoming, [incoming_entry])
+        self.assertEqual(ces, [ces_entry])
+
+    def test_cross_project_uses_two_queries(self):
+        session = MagicMock()
+        audit_entry = {
+            "logName": "projects/df-proj/logs/cloudaudit.googleapis.com%2Fdata_access",
+            "insertId": "a1",
+        }
+        incoming_entry = {
+            "logName": "projects/df-proj/logs/dialogflow.googleapis.com%2Fincoming_call",
+            "insertId": "i1",
+        }
+        ces_entry = {
+            "logName": "projects/ces-proj/logs/ces.googleapis.com%2Fresponses",
+            "insertId": "c1",
+        }
+        session.post.side_effect = [
+            self._ok_resp([audit_entry, incoming_entry]),
+            self._ok_resp([ces_entry]),
+        ]
+
+        audit, incoming, ces = main.fetch_conversation_logs(
+            session,
+            df_project_id="df-proj",
+            ces_project_id="ces-proj",
+            session_id="sess-2",
+        )
+
+        self.assertEqual(session.post.call_count, 2)
+        df_req = session.post.call_args_list[0].kwargs["json"]
+        ces_req = session.post.call_args_list[1].kwargs["json"]
+        self.assertEqual(df_req["resourceNames"], ["projects/df-proj"])
+        self.assertIn("cloudaudit.googleapis.com%2Fdata_access", df_req["filter"])
+        self.assertIn("dialogflow.googleapis.com%2Fincoming_call", df_req["filter"])
+        self.assertNotIn("ces.googleapis.com%2Fresponses", df_req["filter"])
+        self.assertEqual(ces_req["resourceNames"], ["projects/ces-proj"])
+        self.assertIn("ces.googleapis.com%2Fresponses", ces_req["filter"])
+        self.assertEqual(audit, [audit_entry])
+        self.assertEqual(incoming, [incoming_entry])
+        self.assertEqual(ces, [ces_entry])
+
+    def test_include_audit_false_omits_audit_clause_and_all_false_makes_zero_calls(self):
+        session = MagicMock()
+        session.post.return_value = self._ok_resp([])
+
+        main.fetch_conversation_logs(
+            session,
+            df_project_id="proj-a",
+            ces_project_id="proj-a",
+            session_id="sess-3",
+            include_audit=False,
+        )
+        self.assertEqual(session.post.call_count, 1)
+        flt = session.post.call_args.kwargs["json"]["filter"]
+        self.assertNotIn("cloudaudit.googleapis.com%2Fdata_access", flt)
+        self.assertIn("dialogflow.googleapis.com%2Fincoming_call", flt)
+        self.assertIn("ces.googleapis.com%2Fresponses", flt)
+
+        session.reset_mock()
+        result = main.fetch_conversation_logs(
+            session,
+            df_project_id="proj-a",
+            ces_project_id="proj-a",
+            session_id="sess-3",
+            include_audit=False,
+            include_incoming_call=False,
+            include_ces_responses=False,
+        )
+        self.assertEqual(result, ([], [], []))
+        session.post.assert_not_called()
+
+    def test_compute_log_time_window(self):
+        event_info = {
+            "audit_log_entry": {
+                "timestamp": "2026-10-02T10:00:05Z",
+                "protoPayload": {
+                    "response": {
+                        "startTime": "2026-10-02T10:00:00Z",
+                        "endTime": "2026-10-02T10:00:05Z",
+                    }
+                },
+            }
+        }
+        conv = {
+            "turns": [
+                {
+                    "rootSpan": {
+                        "startTime": "2026-10-02T10:00:01Z",
+                        "endTime": "2026-10-02T10:00:04Z",
+                    }
+                }
+            ]
+        }
+        self.assertEqual(
+            main._compute_log_time_window(event_info, conv=conv),
+            ("2026-10-02T09:45:00Z", "2026-10-02T10:15:05Z"),
+        )
+
+        # End-only timestamp (no startTime, no conv) uses wider 60m lookback
+        end_only_event = {"audit_log_entry": {"timestamp": "2026-10-02T10:00:05Z"}}
+        self.assertEqual(
+            main._compute_log_time_window(end_only_event),
+            ("2026-10-02T09:00:05Z", "2026-10-02T10:15:05Z"),
+        )
+
+        # No timestamps yields (None, None)
+        self.assertEqual(main._compute_log_time_window({}), (None, None))
 
 
 if __name__ == "__main__":
