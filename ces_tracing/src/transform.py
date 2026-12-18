@@ -574,6 +574,9 @@ def resolve_capture_content(
     return False
 
 
+NESTED_TOOL_EXECUTION_AGENT_NAME = "ToolExecutionAgent"
+
+
 def _extract_last_resource_segment(resource_uri: Optional[str]) -> str:
     """Extracts the trailing resource ID/name segment from a GCP resource URI."""
     if not isinstance(resource_uri, str):
@@ -584,6 +587,102 @@ def _extract_last_resource_segment(resource_uri: Optional[str]) -> str:
     return stripped.rsplit("/", 1)[-1]
 
 
+def _resolve_agent_display_name(
+    raw_agent: Any,
+    agent_display_names: Optional[Dict[str, str]] = None,
+) -> str:
+    """Resolves a CES agent display name, agent ID, or resource URI to a human-readable name.
+
+    Ignores CES's internal nested tool execution wrapper agent ('ToolExecutionAgent').
+    Matches both full resource URIs and trailing agent IDs in agent_display_names so
+    project-number vs project-ID URI differences still resolve to the authoritative displayName.
+    """
+    if not isinstance(raw_agent, str):
+        return ""
+    cleaned = raw_agent.strip()
+    if not cleaned or cleaned == NESTED_TOOL_EXECUTION_AGENT_NAME:
+        return ""
+
+    if isinstance(agent_display_names, dict) and agent_display_names:
+        mapped = agent_display_names.get(cleaned)
+        if isinstance(mapped, str) and mapped.strip():
+            return mapped.strip()
+        if "/" in cleaned:
+            tail = _extract_last_resource_segment(cleaned)
+            if tail:
+                mapped_tail = agent_display_names.get(tail)
+                if isinstance(mapped_tail, str) and mapped_tail.strip():
+                    return mapped_tail.strip()
+
+    if "/" in cleaned:
+        return _extract_last_resource_segment(cleaned)
+    return cleaned
+
+
+def _resolve_entry_agent_name(
+    conv: Optional[Dict[str, Any]],
+    agent_display_names: Optional[Dict[str, str]] = None,
+    fallback_app_id: Optional[str] = None,
+) -> str:
+    """Resolves the human-readable display name for a conversation's entry (main) agent.
+
+    Precedence:
+    1. Explicit mapping for conv['entryAgent'] (full URI or trailing agent ID) in agent_display_names.
+    2. Earliest turn's first span attributes['agent'] or non-user message role (normalized via
+       agent_display_names), because Turn 1 begins on the entry agent and CES records displayName
+       there even when entryAgent ends in an opaque UUID.
+    3. Trailing segment of conv['entryAgent'], or fallback_app_id if entryAgent is absent.
+    """
+    entry_agent_uri = ""
+    if isinstance(conv, dict):
+        raw_entry = conv.get("entryAgent")
+        if isinstance(raw_entry, str) and raw_entry.strip():
+            entry_agent_uri = raw_entry.strip()
+
+    # 1. Authoritative CES API displayName mapping (when available)
+    if entry_agent_uri and isinstance(agent_display_names, dict) and agent_display_names:
+        mapped = agent_display_names.get(entry_agent_uri)
+        if isinstance(mapped, str) and mapped.strip():
+            return mapped.strip()
+        tail = _extract_last_resource_segment(entry_agent_uri)
+        if tail:
+            mapped_tail = agent_display_names.get(tail)
+            if isinstance(mapped_tail, str) and mapped_tail.strip():
+                return mapped_tail.strip()
+
+    # 2. Earliest turn's active agent display name from CES spans / messages
+    if isinstance(conv, dict):
+        for turn in conv.get("turns") or []:
+            if not isinstance(turn, dict):
+                continue
+            root_span = turn.get("rootSpan")
+            if isinstance(root_span, dict):
+                for span in _iter_spans(root_span):
+                    attrs = span.get("attributes")
+                    if not isinstance(attrs, dict):
+                        continue
+                    resolved = _resolve_agent_display_name(
+                        attrs.get("agent"), agent_display_names
+                    )
+                    if resolved:
+                        return resolved
+            for msg in turn.get("messages") or []:
+                if not isinstance(msg, dict):
+                    continue
+                role = str(msg.get("role") or "").strip()
+                if role and role.lower() not in ("user", "system", "assistant", "model", "tool"):
+                    resolved = _resolve_agent_display_name(role, agent_display_names)
+                    if resolved:
+                        return resolved
+
+    # 3. Fallback to resource segment of entryAgent or app ID
+    if entry_agent_uri:
+        return _extract_last_resource_segment(entry_agent_uri)
+    if isinstance(fallback_app_id, str) and fallback_app_id.strip():
+        return fallback_app_id.strip()
+    return ""
+
+
 def build_otlp_resource_attributes(
     conv: Optional[Dict[str, Any]] = None,
     service_name: str = "ces-tracer",
@@ -591,6 +690,7 @@ def build_otlp_resource_attributes(
     ces_project_id: Optional[str] = None,
     ces_location: Optional[str] = None,
     ces_app_id: Optional[str] = None,
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Builds OTLP Resource attributes including the OTel gen_ai.main_agent entity when available."""
     attrs: Dict[str, Any] = {"service.name": service_name or "ces-tracer"}
@@ -616,7 +716,11 @@ def build_otlp_resource_attributes(
 
     if main_agent_id:
         attrs["gen_ai.main_agent.id"] = main_agent_id
-        main_agent_name = _extract_last_resource_segment(main_agent_id)
+        main_agent_name = _resolve_entry_agent_name(
+            conv,
+            agent_display_names=agent_display_names,
+            fallback_app_id=_extract_last_resource_segment(main_agent_id),
+        )
         if main_agent_name:
             attrs["gen_ai.main_agent.name"] = main_agent_name
     return attrs
@@ -770,7 +874,9 @@ def _resolve_ces_span_kind(ces_span: Dict[str, Any]) -> int:
 
 
 def format_ces_display_name(
-    ces_span: Dict[str, Any], use_otel_span_names: bool = False
+    ces_span: Dict[str, Any],
+    use_otel_span_names: bool = False,
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> str:
     """Formats a CES span's display name (readable by default, or strict OTel GenAI names).
 
@@ -825,7 +931,11 @@ def format_ces_display_name(
     detail_key = CES_DISPLAY_NAME_DETAIL_KEYS.get(base_name)
     if detail_key:
         detail = attrs.get(detail_key)
-        if isinstance(detail, str) and detail.strip():
+        if detail_key == "agent":
+            resolved_agent = _resolve_agent_display_name(detail, agent_display_names)
+            if resolved_agent:
+                return truncate_display_name(f"{label} ({resolved_agent})")
+        elif isinstance(detail, str) and detail.strip():
             return truncate_display_name(f"{label} ({detail.strip()})")
     return truncate_display_name(label)
 
@@ -1124,7 +1234,11 @@ def extract_turn_genai_messages(
     return input_messages, output_messages
 
 
-def _infer_turn_agent_name(turn: Dict[str, Any], fallback_agent: str = "") -> str:
+def _infer_turn_agent_name(
+    turn: Dict[str, Any],
+    fallback_agent: str = "",
+    agent_display_names: Optional[Dict[str, str]] = None,
+) -> str:
     """Infers the primary agent name active in a CES turn."""
     root_span = turn.get("rootSpan")
     first_any_agent = ""
@@ -1133,12 +1247,12 @@ def _infer_turn_agent_name(turn: Dict[str, Any], fallback_agent: str = "") -> st
             attrs = span.get("attributes")
             if not isinstance(attrs, dict):
                 continue
-            agent = attrs.get("agent")
-            if isinstance(agent, str) and agent.strip():
+            resolved = _resolve_agent_display_name(attrs.get("agent"), agent_display_names)
+            if resolved:
                 if span.get("name") == "LLM":
-                    return agent.strip()
+                    return resolved
                 if not first_any_agent:
-                    first_any_agent = agent.strip()
+                    first_any_agent = resolved
     if first_any_agent:
         return first_any_agent
 
@@ -1147,7 +1261,9 @@ def _infer_turn_agent_name(turn: Dict[str, Any], fallback_agent: str = "") -> st
             continue
         role = str(msg.get("role") or "").strip()
         if role and role.lower() not in ("user", "system", "assistant", "model", "tool"):
-            return role
+            resolved = _resolve_agent_display_name(role, agent_display_names)
+            if resolved:
+                return resolved
     return fallback_agent
 
 
@@ -1158,11 +1274,15 @@ def _populate_ces_genai_attributes(
     conv: Optional[Dict[str, Any]],
     redact_pii: bool,
     capture_content: bool,
+    parent_agent_name: str = "",
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> None:
     """Populates OTel GenAI / MCP / HTTP semantic convention attributes for a CES child span."""
     base_name = ces_span.get("name") or ""
     raw_attrs = ces_span.get("attributes")
     attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
+    resolved_agent = _resolve_agent_display_name(attrs.get("agent"), agent_display_names)
+    effective_agent = resolved_agent or parent_agent_name
 
     if base_name == "LLM":
         op_name = _llm_operation_name(attrs)
@@ -1171,9 +1291,8 @@ def _populate_ces_genai_attributes(
         if session_id:
             attr_map["gen_ai.conversation.id"] = session_id
 
-        agent = attrs.get("agent")
-        if isinstance(agent, str) and agent.strip():
-            attr_map["gen_ai.agent.name"] = agent.strip()
+        if effective_agent:
+            attr_map["gen_ai.agent.name"] = effective_agent
 
         model = attrs.get("model")
         if isinstance(model, str) and model.strip():
@@ -1214,9 +1333,8 @@ def _populate_ces_genai_attributes(
         if isinstance(tool_name, str) and tool_name.strip():
             attr_map["gen_ai.tool.name"] = tool_name.strip()
 
-        agent = attrs.get("agent")
-        if isinstance(agent, str) and agent.strip():
-            attr_map["gen_ai.agent.name"] = agent.strip()
+        if effective_agent:
+            attr_map["gen_ai.agent.name"] = effective_agent
 
         tool_call_id = attrs.get("tool call id")
         if isinstance(tool_call_id, str) and tool_call_id.strip():
@@ -1235,9 +1353,11 @@ def _populate_ces_genai_attributes(
             raw_args = _maybe_deserialize_json(attrs.get("args"))
             if isinstance(raw_args, dict):
                 for key in ("agent_name", "target_agent", "agent"):
-                    target_name = raw_args.get(key)
-                    if isinstance(target_name, str) and target_name.strip():
-                        attr_map["gen_ai.transfer.target.name"] = target_name.strip()
+                    target_name = _resolve_agent_display_name(
+                        raw_args.get(key), agent_display_names
+                    )
+                    if target_name:
+                        attr_map["gen_ai.transfer.target.name"] = target_name
                         break
 
         if "request uri" in attrs:
@@ -1262,17 +1382,15 @@ def _populate_ces_genai_attributes(
     if base_name == "Callback":
         if session_id:
             attr_map["gen_ai.conversation.id"] = session_id
-        agent = attrs.get("agent")
-        if isinstance(agent, str) and agent.strip():
-            attr_map["gen_ai.agent.name"] = agent.strip()
+        if effective_agent:
+            attr_map["gen_ai.agent.name"] = effective_agent
         return
 
     if base_name == "TTS":
         if session_id:
             attr_map["gen_ai.conversation.id"] = session_id
-        agent = attrs.get("agent")
-        if isinstance(agent, str) and agent.strip():
-            attr_map["gen_ai.agent.name"] = agent.strip()
+        if effective_agent:
+            attr_map["gen_ai.agent.name"] = effective_agent
 
         model = attrs.get("model")
         model_str = model.strip() if isinstance(model, str) and model.strip() else ""
@@ -1324,6 +1442,8 @@ def _convert_ces_span(
     capture_content: bool = False,
     use_otel_span_names: bool = False,
     is_turn_root: bool = False,
+    parent_agent_name: str = "",
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Converts a single CES span dictionary into a normalized OTLP trace span dictionary."""
     span_name = f"projects/{project_id}/traces/{trace_id}/spans/{span_id}"
@@ -1355,6 +1475,8 @@ def _convert_ces_span(
             conv=conv,
             redact_pii=redact_pii,
             capture_content=capture_content,
+            parent_agent_name=parent_agent_name,
+            agent_display_names=agent_display_names,
         )
 
     span_dict: Dict[str, Any] = {
@@ -1364,7 +1486,9 @@ def _convert_ces_span(
         "parent_span_id": parent_span_id,
         "kind": OTLP_SPAN_KIND_INTERNAL if is_turn_root else _resolve_ces_span_kind(ces_span),
         "display_name": format_ces_display_name(
-            ces_span, use_otel_span_names=use_otel_span_names
+            ces_span,
+            use_otel_span_names=use_otel_span_names,
+            agent_display_names=agent_display_names,
         ),
         "start_time": start_time,
         "end_time": end_time,
@@ -1392,6 +1516,8 @@ def _convert_children(
     conv: Optional[Dict[str, Any]] = None,
     capture_content: bool = False,
     use_otel_span_names: bool = False,
+    parent_agent_name: str = "",
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Recursively converts child CES spans into normalized OTLP trace span dictionaries.
 
@@ -1399,6 +1525,8 @@ def _convert_children(
     with id(ces_span) -> converted span so callers can re-parent spans afterwards. parent_ces_span
     is the CES span whose childSpans are being converted (its stdout may carry traceparent hints).
     used_span_ids collects assigned IDs so a propagated ID is never adopted twice.
+    parent_agent_name propagates the enclosing agent display name to nested tool/callback spans
+    that omit attributes['agent'] (such as McpTool/OpenApiTool invoked inside Callbacks).
     """
     spans: List[Dict[str, Any]] = []
     if not isinstance(ces_spans, list):
@@ -1408,6 +1536,7 @@ def _convert_children(
 
     call_numbers = tool_call_numbers(ces_spans)
     hints = parse_traceparent_hints(parent_ces_span, trace_id)
+    current_agent = parent_agent_name
     for ces_span in ces_spans:
         if not isinstance(ces_span, dict):
             continue
@@ -1431,7 +1560,12 @@ def _convert_children(
             conv=conv,
             capture_content=capture_content,
             use_otel_span_names=use_otel_span_names,
+            parent_agent_name=current_agent,
+            agent_display_names=agent_display_names,
         )
+        span_agent = pb_span["attributes"].get("gen_ai.agent.name")
+        if isinstance(span_agent, str) and span_agent:
+            current_agent = span_agent
         spans.append(pb_span)
         if converted is not None:
             converted[id(ces_span)] = pb_span
@@ -1453,6 +1587,8 @@ def _convert_children(
                     conv=conv,
                     capture_content=capture_content,
                     use_otel_span_names=use_otel_span_names,
+                    parent_agent_name=span_agent or current_agent,
+                    agent_display_names=agent_display_names,
                 )
             )
     return spans
@@ -1596,6 +1732,7 @@ def convert_to_trace_spans(
     capture_content: Optional[bool] = None,
     use_otel_span_names: bool = False,
     session_variable_attributes: Optional[Dict[str, str]] = None,
+    agent_display_names: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Converts a CES Conversation and correlated Cloud Logging entries into OTLP trace spans.
 
@@ -1685,7 +1822,9 @@ def convert_to_trace_spans(
 
     entry_agent_uri = conv.get("entryAgent") if isinstance(conv.get("entryAgent"), str) else ""
     entry_agent_uri = entry_agent_uri.strip()
-    entry_agent_name = _extract_last_resource_segment(entry_agent_uri)
+    entry_agent_name = _resolve_entry_agent_name(
+        conv, agent_display_names=agent_display_names
+    )
     conv_output_type = _infer_output_type(conv)
 
     root_attrs: Dict[str, Any] = {
@@ -1952,7 +2091,9 @@ def convert_to_trace_spans(
             is_turn_root=True,
         )
 
-        turn_agent_name = _infer_turn_agent_name(turn, fallback_agent=entry_agent_name)
+        turn_agent_name = _infer_turn_agent_name(
+            turn, fallback_agent=entry_agent_name, agent_display_names=agent_display_names
+        )
         pb_span["attributes"]["gen_ai.operation.name"] = "invoke_agent"
         pb_span["attributes"]["gen_ai.conversation.id"] = session_id
         if turn_agent_name:
@@ -2031,6 +2172,8 @@ def convert_to_trace_spans(
                 conv=conv,
                 capture_content=effective_capture_content,
                 use_otel_span_names=use_otel_span_names,
+                parent_agent_name=turn_agent_name,
+                agent_display_names=agent_display_names,
             )
             spans.extend(turn_children)
 
@@ -2074,6 +2217,13 @@ def convert_to_trace_spans(
         sched_span = converted.get(id(sched))
         if done_span is not None and sched_span is not None:
             done_span["parent_span_id"] = sched_span["span_id"]
+            if (
+                "gen_ai.agent.name" not in done_span["attributes"]
+                and "gen_ai.agent.name" in sched_span["attributes"]
+            ):
+                done_span["attributes"]["gen_ai.agent.name"] = sched_span["attributes"][
+                    "gen_ai.agent.name"
+                ]
 
     return spans
 

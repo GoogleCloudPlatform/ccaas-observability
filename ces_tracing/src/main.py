@@ -229,6 +229,8 @@ _default_project_id: Optional[str] = None
 _otlp_session: Optional[requests.Session] = None
 _profile_cache: Dict[str, Dict[str, Any]] = {}
 _project_id_cache: Dict[str, str] = {}
+_agent_display_names_cache: Dict[Tuple[str, str, str], Tuple[float, Dict[str, str]]] = {}
+AGENT_DISPLAY_NAMES_CACHE_TTL_SECONDS = 300.0
 
 PROFILE_RESOURCE_RE = re.compile(
     r"^projects/(?P<project_id>[^/]+)(?:/locations/(?P<location>[^/]+))?/conversationProfiles/(?P<profile_id>[^/]+)$"
@@ -437,6 +439,71 @@ def resolve_ces_target(
             f"(conversation_profile={conversation_profile})"
         ),
     }
+
+
+def fetch_ces_agent_display_names(
+    session: AuthorizedSession,
+    project_id: str,
+    location: str,
+    app_id: str,
+    max_pages: int = 10,
+) -> Dict[str, str]:
+    """Fetches a cached map of CES agent URIs/IDs to human-readable displayName values.
+
+    Uses the existing roles/ces.viewer permission (ListAgents) with a 5-minute in-memory TTL.
+    Fails open (returns {}) on any API error so trace export is never blocked.
+    """
+    cache_key = (project_id, location, app_id)
+    now = time.monotonic()
+    cached = _agent_display_names_cache.get(cache_key)
+    if cached is not None and (now - cached[0]) < AGENT_DISPLAY_NAMES_CACHE_TTL_SECONDS:
+        return dict(cached[1])
+
+    base_url = (
+        f"https://ces.googleapis.com/v1/projects/{project_id}"
+        f"/locations/{location}/apps/{app_id}/agents"
+    )
+    mapping: Dict[str, str] = {}
+    page_token = ""
+
+    for _ in range(max_pages):
+        params: Dict[str, Any] = {"pageSize": 100}
+        if page_token:
+            params["pageToken"] = page_token
+        try:
+            resp = session.get(base_url, params=params, timeout=15)
+            if resp.status_code != 200:
+                logger.warning(
+                    f"CES ListAgents GET {base_url} returned status {resp.status_code}: {resp.text}"
+                )
+                return {}
+            data = resp.json()
+            if not isinstance(data, dict):
+                return {}
+            for agent in data.get("agents") or []:
+                if not isinstance(agent, dict):
+                    continue
+                name_uri = agent.get("name")
+                display_name = agent.get("displayName")
+                if not isinstance(name_uri, str) or not isinstance(display_name, str):
+                    continue
+                uri_clean = name_uri.strip()
+                dn_clean = display_name.strip()
+                if not uri_clean or not dn_clean:
+                    continue
+                mapping[uri_clean] = dn_clean
+                agent_id = uri_clean.rstrip("/").rsplit("/", 1)[-1]
+                if agent_id:
+                    mapping[agent_id] = dn_clean
+            page_token = data.get("nextPageToken") or ""
+            if not page_token:
+                break
+        except Exception as e:
+            logger.warning(f"Error calling CES ListAgents {base_url}: {e}")
+            return {}
+
+    _agent_display_names_cache[cache_key] = (now, mapping)
+    return dict(mapping)
 
 
 def fetch_ces_conversation(
@@ -927,6 +994,11 @@ def handle_event():
         logger.info(f"No turns found in CES conversation {session_id}. Nothing to trace.")
         return f"No turns in CES conversation {session_id}", 200
 
+    # Fetch cached agent ID/URI -> displayName map (fail-open, uses existing roles/ces.viewer)
+    agent_display_names = fetch_ces_agent_display_names(
+        session, ces_project_id, ces_location, ces_app_id
+    )
+
     # Fetch Dialogflow incoming_call logs and CES response logs
     incoming_call_entries = fetch_incoming_call_logs(session, df_project_id, session_id)
     ces_response_entries = fetch_ces_response_logs(session, ces_project_id, session_id)
@@ -961,6 +1033,7 @@ def handle_event():
         capture_content=capture_content,
         use_otel_span_names=OTEL_GENAI_SPAN_NAMES,
         session_variable_attributes=SESSION_VARIABLE_ATTRIBUTES,
+        agent_display_names=agent_display_names,
     )
     resource_attrs = build_otlp_resource_attributes(
         conv=conv,
@@ -969,6 +1042,7 @@ def handle_event():
         ces_project_id=ces_project_id,
         ces_location=ces_location,
         ces_app_id=ces_app_id,
+        agent_display_names=agent_display_names,
     )
 
     logger.info(

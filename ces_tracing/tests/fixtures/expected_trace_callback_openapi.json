@@ -24,7 +24,7 @@
           {
             "key": "gen_ai.main_agent.name",
             "value": {
-              "stringValue": "greeting-agent"
+              "stringValue": "greeting_agent"
             }
           }
         ]
@@ -76,7 +76,7 @@
                 {
                   "key": "gen_ai.agent.name",
                   "value": {
-                    "stringValue": "greeting-agent"
+                    "stringValue": "greeting_agent"
                   }
                 },
                 {
@@ -1131,6 +1131,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -1376,6 +1382,12 @@
                   "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 },
                 {
@@ -1672,6 +1684,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -1961,6 +1979,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -2086,6 +2110,12 @@
                   "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 },
                 {
@@ -2372,6 +2402,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -2655,6 +2691,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -2770,6 +2812,12 @@
                   "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 },
                 {
@@ -3056,6 +3104,12 @@
                   }
                 },
                 {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
+                  }
+                },
+                {
                   "key": "gen_ai.tool.type",
                   "value": {
                     "stringValue": "extension"
@@ -3336,6 +3390,12 @@
                   "key": "gen_ai.tool.name",
                   "value": {
                     "stringValue": "openapi_get_weather_ew1_getWeather"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "weather_agent_sync"
                   }
                 },
                 {
