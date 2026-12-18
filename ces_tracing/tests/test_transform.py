@@ -1245,7 +1245,7 @@ class TestCESTransform(unittest.TestCase):
             root["attributes"]["gen_ai.agent.id"],
             "projects/123456789012/locations/eu/apps/weather-eu/agents/greeting-agent",
         )
-        self.assertEqual(root["attributes"]["gen_ai.agent.name"], "greeting-agent")
+        self.assertEqual(root["attributes"]["gen_ai.agent.name"], "greeting_agent")
         self.assertEqual(root["attributes"]["gen_ai.output.type"], "speech")
         self.assertEqual(root["attributes"]["gen_ai.usage.input_tokens"], 1549)
         self.assertEqual(root["attributes"]["gen_ai.usage.output_tokens"], 402)
@@ -1876,6 +1876,166 @@ class TestCESTransform(unittest.TestCase):
         self.assertNotIn("call.correlation_id", root_default["attributes"])
         self.assertNotIn("ces.session.route", root_default["attributes"])
         self.assertNotIn("phone_number", root_default["attributes"])
+
+    def test_uuid_agent_ids_resolve_to_display_names_and_nested_mcptool_inherits_agent(self):
+        root_uuid = "308e4ad5-7806-402a-9be3-5121e7009bdb"
+        sub_uuid = "9a1b2c3d-4e5f-6789-abcd-0123456789ef"
+        conv = {
+            "name": "projects/my-proj/locations/eu/apps/app-uuid/conversations/sess-mcp-agent",
+            "startTime": "2026-10-02T10:00:00Z",
+            "endTime": "2026-10-02T10:00:10Z",
+            "entryAgent": f"projects/123456789012/locations/eu/apps/app-uuid/agents/{root_uuid}",
+            "turns": [
+                {
+                    "messages": [{"role": "user", "chunks": [{"text": "Check weather"}]}],
+                    "rootSpan": {
+                        "name": "Turn",
+                        "startTime": "2026-10-02T10:00:01Z",
+                        "endTime": "2026-10-02T10:00:09Z",
+                        "childSpans": [
+                            {
+                                "name": "LLM",
+                                "startTime": "2026-10-02T10:00:01Z",
+                                "endTime": "2026-10-02T10:00:02Z",
+                                "attributes": {
+                                    "agent": root_uuid,
+                                    "model": "gemini-live-flash",
+                                },
+                            },
+                            {
+                                "name": "Tool",
+                                "startTime": "2026-10-02T10:00:02Z",
+                                "endTime": "2026-10-02T10:00:03Z",
+                                "attributes": {
+                                    "type": "TransferToAgentTool",
+                                    "name": "transfer_to_agent",
+                                    "agent": root_uuid,
+                                    "args": {"target_agent": sub_uuid},
+                                },
+                            },
+                            {
+                                "name": "Callback",
+                                "startTime": "2026-10-02T10:00:03Z",
+                                "endTime": "2026-10-02T10:00:06Z",
+                                "attributes": {
+                                    "stage": "BeforeAgent",
+                                    "agent": f"projects/my-proj/locations/eu/apps/app-uuid/agents/{sub_uuid}",
+                                },
+                                "childSpans": [
+                                    {
+                                        "name": "Tool",
+                                        "startTime": "2026-10-02T10:00:04Z",
+                                        "endTime": "2026-10-02T10:00:05Z",
+                                        "attributes": {
+                                            "type": "McpTool",
+                                            "name": "lookup_balance",
+                                            # Nested tool omits agent (just like CES ToolTracer)
+                                        },
+                                    },
+                                    {
+                                        "name": "Tool",
+                                        "startTime": "2026-10-02T10:00:05Z",
+                                        "endTime": "2026-10-02T10:00:06Z",
+                                        "attributes": {
+                                            "type": "McpTool",
+                                            "name": "lookup_transactions",
+                                            # Internal wrapper agent name must be ignored
+                                            "agent": "ToolExecutionAgent",
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                }
+            ],
+        }
+        agent_display_names = {
+            f"projects/my-proj/locations/eu/apps/app-uuid/agents/{root_uuid}": "Root Agent",
+            root_uuid: "Root Agent",
+            f"projects/my-proj/locations/eu/apps/app-uuid/agents/{sub_uuid}": "Banking Subagent",
+            sub_uuid: "Banking Subagent",
+        }
+
+        res = build_otlp_resource_attributes(
+            conv=conv,
+            service_name="ces-tracer",
+            project_id="my-proj",
+            agent_display_names=agent_display_names,
+        )
+        self.assertEqual(
+            res["gen_ai.main_agent.id"],
+            f"projects/123456789012/locations/eu/apps/app-uuid/agents/{root_uuid}",
+        )
+        self.assertEqual(res["gen_ai.main_agent.name"], "Root Agent")
+
+        spans = convert_to_trace_spans(
+            conv,
+            log_entries=[],
+            incoming_call_entries=[],
+            ces_response_entries=[],
+            project_id="my-proj",
+            session_id="sess-mcp-agent",
+            redact_pii=True,
+            agent_display_names=agent_display_names,
+        )
+        by_name = {s["display_name"]: s for s in spans}
+
+        # Root span keeps canonical URI in gen_ai.agent.id, human-readable displayName in gen_ai.agent.name
+        root_span = by_name["Conversation: sess-mcp-agent"]
+        self.assertEqual(
+            root_span["attributes"]["gen_ai.agent.id"],
+            f"projects/123456789012/locations/eu/apps/app-uuid/agents/{root_uuid}",
+        )
+        self.assertEqual(root_span["attributes"]["gen_ai.agent.name"], "Root Agent")
+
+        # LLM span display name & attribute resolve UUID -> displayName
+        self.assertIn("LLM (Root Agent)", by_name)
+        self.assertEqual(by_name["LLM (Root Agent)"]["attributes"]["gen_ai.agent.name"], "Root Agent")
+
+        # Transfer target UUID resolves to displayName
+        xfer = by_name["TransferToAgentTool (transfer_to_agent)"]
+        self.assertEqual(xfer["attributes"]["gen_ai.transfer.target.name"], "Banking Subagent")
+
+        # Callback resolves full URI -> displayName, and both nested McpTools inherit it
+        cb = by_name["Callback (BeforeAgent)"]
+        self.assertEqual(cb["attributes"]["gen_ai.agent.name"], "Banking Subagent")
+        mcp1 = by_name["McpTool (lookup_balance)"]
+        mcp2 = by_name["McpTool (lookup_transactions)"]
+        self.assertEqual(mcp1["attributes"]["gen_ai.agent.name"], "Banking Subagent")
+        self.assertEqual(mcp2["attributes"]["gen_ai.agent.name"], "Banking Subagent")
+
+    def test_entry_agent_uuid_falls_back_to_turn1_display_name_without_api_map(self):
+        root_uuid = "308e4ad5-7806-402a-9be3-5121e7009bdb"
+        conv = {
+            "name": "projects/my-proj/locations/eu/apps/app-uuid/conversations/sess-fallback",
+            "startTime": "2026-10-02T10:00:00Z",
+            "endTime": "2026-10-02T10:00:05Z",
+            "entryAgent": f"projects/123456789012/locations/eu/apps/app-uuid/agents/{root_uuid}",
+            "turns": [
+                {
+                    "messages": [{"role": "greeting_agent", "chunks": [{"text": "Hello"}]}],
+                    "rootSpan": {
+                        "name": "Turn",
+                        "startTime": "2026-10-02T10:00:01Z",
+                        "endTime": "2026-10-02T10:00:04Z",
+                        "childSpans": [
+                            {
+                                "name": "LLM",
+                                "startTime": "2026-10-02T10:00:01Z",
+                                "endTime": "2026-10-02T10:00:03Z",
+                                "attributes": {"agent": "greeting_agent", "model": "gemini-live"},
+                            }
+                        ],
+                    },
+                }
+            ],
+        }
+        res = build_otlp_resource_attributes(conv=conv, service_name="ces-tracer", project_id="my-proj")
+        self.assertEqual(res["gen_ai.main_agent.name"], "greeting_agent")
+        spans = convert_to_trace_spans(conv, [], [], [], "my-proj", "sess-fallback", redact_pii=True)
+        root_span = next(s for s in spans if s["parent_span_id"] == "")
+        self.assertEqual(root_span["attributes"]["gen_ai.agent.name"], "greeting_agent")
 
 
 if __name__ == "__main__":

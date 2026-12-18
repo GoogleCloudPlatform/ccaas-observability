@@ -914,6 +914,108 @@ class TestOtlpExport(unittest.TestCase):
         self.assertEqual(root_span["attributes"]["ces.route"], "billing")
         self.assertNotIn("secret-value", json.dumps(root_span["attributes"]))
 
+    def test_fetch_ces_agent_display_names_paginates_caches_and_fails_open(self):
+        main._agent_display_names_cache.clear()
+        mock_session = MagicMock()
+        page1 = MagicMock(status_code=200)
+        page1.json.return_value = {
+            "agents": [
+                {
+                    "name": "projects/my-proj/locations/eu/apps/app-1/agents/uuid-root",
+                    "displayName": "Root Agent",
+                }
+            ],
+            "nextPageToken": "tok-2",
+        }
+        page2 = MagicMock(status_code=200)
+        page2.json.return_value = {
+            "agents": [
+                {
+                    "name": "projects/my-proj/locations/eu/apps/app-1/agents/uuid-sub",
+                    "displayName": "Support Agent",
+                }
+            ],
+        }
+        mock_session.get.side_effect = [page1, page2]
+
+        result1 = main.fetch_ces_agent_display_names(mock_session, "my-proj", "eu", "app-1")
+        self.assertEqual(result1["uuid-root"], "Root Agent")
+        self.assertEqual(
+            result1["projects/my-proj/locations/eu/apps/app-1/agents/uuid-root"],
+            "Root Agent",
+        )
+        self.assertEqual(result1["uuid-sub"], "Support Agent")
+        self.assertEqual(mock_session.get.call_count, 2)
+
+        # Second call within TTL hits in-memory cache (no additional HTTP requests)
+        result2 = main.fetch_ces_agent_display_names(mock_session, "my-proj", "eu", "app-1")
+        self.assertEqual(result2, result1)
+        self.assertEqual(mock_session.get.call_count, 2)
+
+        # Non-200 response fails open returning {} and does not cache the failure
+        err_session = MagicMock()
+        err_session.get.return_value = MagicMock(status_code=403, text="denied")
+        self.assertEqual(
+            main.fetch_ces_agent_display_names(err_session, "my-proj", "eu", "app-err"), {}
+        )
+        self.assertNotIn(("my-proj", "eu", "app-err"), main._agent_display_names_cache)
+        main._agent_display_names_cache.clear()
+
+    def test_handle_event_resolves_uuid_agents_on_resource_and_mcptool_spans(self):
+        root_uuid = "11111111-2222-3333-4444-555555555555"
+        sub_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        conv = self._conv()
+        conv["entryAgent"] = f"projects/999999/locations/eu/apps/static-app-eu/agents/{root_uuid}"
+        conv["turns"] = [
+            {
+                "messages": [],
+                "rootSpan": {
+                    "name": "Turn",
+                    "startTime": "2026-10-02T10:00:01Z",
+                    "endTime": "2026-10-02T10:00:05Z",
+                    "childSpans": [
+                        {
+                            "name": "Callback",
+                            "startTime": "2026-10-02T10:00:01Z",
+                            "endTime": "2026-10-02T10:00:04Z",
+                            "attributes": {"stage": "BeforeAgent", "agent": sub_uuid},
+                            "childSpans": [
+                                {
+                                    "name": "Tool",
+                                    "startTime": "2026-10-02T10:00:02Z",
+                                    "endTime": "2026-10-02T10:00:03Z",
+                                    "attributes": {"type": "McpTool", "name": "check_account"},
+                                }
+                            ],
+                        }
+                    ],
+                },
+            }
+        ]
+        agent_map = {
+            root_uuid: "Main Concierge",
+            sub_uuid: "Accounts Specialist",
+        }
+        with patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_dialogflow_logs", return_value=[]), \
+                patch("main.trace_exists", return_value=False), \
+                patch("main.fetch_ces_conversation", return_value=conv), \
+                patch("main.fetch_ces_agent_display_names", return_value=agent_map), \
+                patch("main.fetch_incoming_call_logs", return_value=[]), \
+                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = self._invoke_endpoint(self._audit_event("sess-uuid-mcp"))
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        written_spans = mock_write.call_args[0][1]
+        res_attrs = mock_write.call_args.kwargs["extra_resource_attributes"]
+        self.assertEqual(res_attrs["gen_ai.main_agent.name"], "Main Concierge")
+        root_span = next(s for s in written_spans if s["parent_span_id"] == "")
+        mcp_span = next(s for s in written_spans if s["display_name"] == "McpTool (check_account)")
+        self.assertEqual(root_span["attributes"]["gen_ai.agent.name"], "Main Concierge")
+        self.assertEqual(mcp_span["attributes"]["gen_ai.agent.name"], "Accounts Specialist")
+
 
 if __name__ == "__main__":
     unittest.main()
