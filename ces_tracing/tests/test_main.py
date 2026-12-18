@@ -279,6 +279,7 @@ class TestCESTracerMain(unittest.TestCase):
         body, status = self._invoke_endpoint(payload)
         self.assertEqual(status, 200)
         self.assertIn("Skipped non-CES conversation", body)
+        mock_df_logs.assert_not_called()
 
     @patch("main.write_trace_spans")
     @patch("main.fetch_ces_response_logs")
@@ -438,13 +439,14 @@ class TestIdempotencyGuard(unittest.TestCase):
     @patch("main.fetch_dialogflow_logs", return_value=[])
     @patch("main.get_authorized_session")
     def test_skips_when_trace_already_exists(
-        self, mock_auth, _mock_df_logs, mock_exists, mock_fetch_conv, mock_write
+        self, mock_auth, mock_df_logs, mock_exists, mock_fetch_conv, mock_write
     ):
         mock_auth.return_value = (MagicMock(), "default-df-proj")
         body, status = self._invoke_endpoint(self._audit_event("sess-dup"))
         self.assertEqual(status, 200)
         self.assertIn("already exists", body)
         mock_exists.assert_called_once()
+        mock_df_logs.assert_not_called()
         mock_fetch_conv.assert_not_called()
         mock_write.assert_not_called()
 
@@ -1015,6 +1017,188 @@ class TestOtlpExport(unittest.TestCase):
         mcp_span = next(s for s in written_spans if s["display_name"] == "McpTool (check_account)")
         self.assertEqual(root_span["attributes"]["gen_ai.agent.name"], "Main Concierge")
         self.assertEqual(mcp_span["attributes"]["gen_ai.agent.name"], "Accounts Specialist")
+
+
+class TestHandleEventShortCircuiting(unittest.TestCase):
+    """Verify handle_event avoids Cloud Logging reads and sleeps when skipping or duplicating work."""
+
+    def setUp(self):
+        main._profile_cache.clear()
+        main._project_id_cache.clear()
+        main._agent_display_names_cache.clear()
+
+    _invoke_endpoint = TestCESTracerMain._invoke_endpoint
+    _audit_event = staticmethod(TestIdempotencyGuard._audit_event)
+    _conv = staticmethod(TestIdempotencyGuard._conv)
+
+    def test_non_ces_skips_without_sleep_or_logging_reads(self):
+        dfcx_profile = {
+            "name": "projects/my-df-proj/locations/eu/conversationProfiles/dfcx-prof-fast",
+            "automatedAgentConfig": {
+                "agent": "projects/my-df-proj/locations/eu/agents/dfcx-agent-uuid"
+            },
+        }
+        payload = {
+            "insertId": "evt-dfcx-fast",
+            "timestamp": "2026-10-02T12:00:05Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/my-df-proj/locations/eu/conversations/sess-dfcx-fast",
+                "response": {
+                    "conversationProfile": dfcx_profile["name"],
+                },
+            },
+        }
+        with patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep") as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_conversation_profile", return_value=dfcx_profile), \
+                patch("main.fetch_dialogflow_logs") as mock_df_logs, \
+                patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
+                patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                patch("main.fetch_ces_conversation") as mock_conv:
+            body, status = self._invoke_endpoint(payload)
+
+        self.assertEqual(status, 200)
+        self.assertIn("Skipped non-CES conversation", body)
+        mock_sleep.assert_not_called()
+        mock_df_logs.assert_not_called()
+        mock_inc_logs.assert_not_called()
+        mock_ces_logs.assert_not_called()
+        mock_conv.assert_not_called()
+
+    def test_duplicate_trace_skips_without_sleep_or_logging_reads(self):
+        with patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep") as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.trace_exists", return_value=True) as mock_exists, \
+                patch("main.fetch_dialogflow_logs") as mock_df_logs, \
+                patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
+                patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                patch("main.fetch_ces_conversation") as mock_conv:
+            body, status = self._invoke_endpoint(self._audit_event("sess-dup-fast"))
+
+        self.assertEqual(status, 200)
+        self.assertIn("already exists", body)
+        mock_exists.assert_called_once()
+        mock_sleep.assert_not_called()
+        mock_df_logs.assert_not_called()
+        mock_inc_logs.assert_not_called()
+        mock_ces_logs.assert_not_called()
+        mock_conv.assert_not_called()
+
+    def test_missing_or_empty_ces_conversation_skips_without_sleep_or_logging_reads(self):
+        for conv_result, expected_msg in (
+            (None, "not found"),
+            ({"turnCount": 0, "turns": []}, "No turns"),
+        ):
+            with patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                    patch("main.time.sleep") as mock_sleep, \
+                    patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                    patch("main.trace_exists", return_value=False), \
+                    patch("main.fetch_ces_conversation", return_value=conv_result), \
+                    patch("main.fetch_dialogflow_logs") as mock_df_logs, \
+                    patch("main.fetch_incoming_call_logs") as mock_inc_logs, \
+                    patch("main.fetch_ces_response_logs") as mock_ces_logs, \
+                    patch("main.write_trace_spans") as mock_write:
+                body, status = self._invoke_endpoint(self._audit_event("sess-empty"))
+
+            self.assertEqual(status, 200)
+            self.assertIn(expected_msg, body)
+            mock_sleep.assert_not_called()
+            mock_df_logs.assert_not_called()
+            mock_inc_logs.assert_not_called()
+            mock_ces_logs.assert_not_called()
+            mock_write.assert_not_called()
+
+    def test_valid_ces_call_sleeps_right_before_logging_reads_after_get_conversation(self):
+        call_order = []
+
+        def record(name, return_value):
+            def _fn(*args, **kwargs):
+                call_order.append(name)
+                return return_value
+            return _fn
+
+        with patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep", side_effect=record("sleep", None)) as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.trace_exists", side_effect=record("trace_exists", False)), \
+                patch("main.fetch_ces_conversation", side_effect=record("get_conv", self._conv())), \
+                patch("main.fetch_ces_agent_display_names", side_effect=record("list_agents", {})), \
+                patch("main.fetch_dialogflow_logs", side_effect=record("df_logs", [])), \
+                patch("main.fetch_incoming_call_logs", side_effect=record("inc_logs", [])), \
+                patch("main.fetch_ces_response_logs", side_effect=record("ces_logs", [])), \
+                patch("main.write_trace_spans", side_effect=record("write_spans", True)):
+            body, status = self._invoke_endpoint(self._audit_event("sess-order"))
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        mock_sleep.assert_called_once()
+        self.assertEqual(
+            call_order,
+            [
+                "trace_exists",
+                "get_conv",
+                "list_agents",
+                "sleep",
+                "df_logs",
+                "inc_logs",
+                "ces_logs",
+                "write_spans",
+            ],
+        )
+
+    def test_missing_conversation_profile_falls_back_to_early_audit_lookup_once(self):
+        event_without_profile = {
+            "insertId": "evt-no-prof",
+            "timestamp": "2026-10-02T10:00:05Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/default-df-proj/locations/eu/conversations/sess-fallback",
+                "response": {
+                    "name": "projects/default-df-proj/locations/eu/conversations/sess-fallback",
+                    "endTime": "2026-10-02T10:00:05Z",
+                },
+            },
+        }
+        create_audit_entry = {
+            "insertId": "evt-create-1",
+            "timestamp": "2026-10-02T10:00:00Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CreateConversation",
+                "resourceName": "projects/default-df-proj/locations/eu/conversations/sess-fallback",
+                "response": {
+                    "name": "projects/default-df-proj/locations/eu/conversations/sess-fallback",
+                    "conversationProfile": "projects/default-df-proj/locations/eu/conversationProfiles/static-prof-1",
+                    "startTime": "2026-10-02T10:00:00Z",
+                },
+            },
+        }
+
+        with patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep") as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.trace_exists", return_value=False), \
+                patch("main.fetch_ces_conversation", return_value=self._conv()), \
+                patch("main.fetch_ces_agent_display_names", return_value={}), \
+                patch("main.fetch_dialogflow_logs", return_value=[create_audit_entry]) as mock_df_logs, \
+                patch("main.fetch_incoming_call_logs", return_value=[]), \
+                patch("main.fetch_ces_response_logs", return_value=[]), \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = self._invoke_endpoint(event_without_profile)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        mock_sleep.assert_called_once_with(2.0)
+        mock_df_logs.assert_called_once()
+        written_spans = mock_write.call_args[0][1]
+        span_names = [s["display_name"] for s in written_spans]
+        self.assertIn("CreateConversation", span_names)
+        self.assertIn("CompleteConversation", span_names)
 
 
 if __name__ == "__main__":

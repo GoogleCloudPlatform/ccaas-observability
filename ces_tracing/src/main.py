@@ -889,6 +889,18 @@ def write_trace_spans(
     raise OtlpRetryableError(msg)
 
 
+def _ensure_trigger_entry(
+    audit_entries: List[Dict[str, Any]], trigger_entry: Any
+) -> List[Dict[str, Any]]:
+    """Appends the triggering CompleteConversation audit log entry if not already present."""
+    if isinstance(trigger_entry, dict):
+        trigger_insert_id = trigger_entry.get("insertId")
+        existing_ids = {e.get("insertId") for e in audit_entries if isinstance(e, dict)}
+        if not trigger_insert_id or trigger_insert_id not in existing_ids:
+            audit_entries.append(trigger_entry)
+    return audit_entries
+
+
 @app.route("/", methods=["POST"])
 def handle_event():
     """Handles Eventarc Audit Log CloudEvents, Pub/Sub push messages, or direct JSON trace requests."""
@@ -917,23 +929,35 @@ def handle_event():
         return "Missing project_id", 400
     event_info["df_project_id"] = df_project_id
 
-    if INITIAL_DELAY_SECONDS > 0:
-        time.sleep(INITIAL_DELAY_SECONDS)
+    request_started_at = time.monotonic()
 
-    # Fetch Dialogflow audit logs first (also helps resolve conversationProfile if omitted in event)
-    logger.info(f"Fetching Dialogflow audit logs for session {session_id} in project {df_project_id}...")
-    audit_entries = fetch_dialogflow_logs(session, df_project_id, session_id)
+    # Fast-path: resolve target CES app directly when conversation_profile or explicit CES app is known.
+    # Only query Dialogflow audit logs up front as a fallback when both are missing from the event.
+    needs_profile_lookup = not event_info.get("conversation_profile") and not (
+        event_info.get("ces_location") and event_info.get("ces_app_id")
+    )
+    audit_entries: List[Dict[str, Any]] = []
+    audit_fetched_early = False
+    slept_for_logging_delay = False
 
-    # Ensure the triggering CompleteConversation audit log entry is present even if Logging indexing lagged
-    trigger_entry = event_info.get("audit_log_entry")
-    if isinstance(trigger_entry, dict):
-        trigger_insert_id = trigger_entry.get("insertId")
-        existing_ids = {e.get("insertId") for e in audit_entries if isinstance(e, dict)}
-        if not trigger_insert_id or trigger_insert_id not in existing_ids:
-            audit_entries.append(trigger_entry)
+    if needs_profile_lookup:
+        if INITIAL_DELAY_SECONDS > 0:
+            time.sleep(INITIAL_DELAY_SECONDS)
+            slept_for_logging_delay = True
+        logger.info(
+            f"ConversationProfile missing from event for session {session_id}; "
+            f"fetching Dialogflow audit logs in project {df_project_id}..."
+        )
+        audit_entries = fetch_dialogflow_logs(session, df_project_id, session_id)
+        _ensure_trigger_entry(audit_entries, event_info.get("audit_log_entry"))
+        audit_fetched_early = True
 
     # Resolve target CES App (dynamic ConversationProfile lookup or static APP_CONFIGS)
-    target = resolve_ces_target(session, event_info, audit_entries=audit_entries)
+    target = resolve_ces_target(
+        session,
+        event_info,
+        audit_entries=audit_entries if audit_fetched_early else None,
+    )
     if not target.get("is_ces"):
         reason = target.get("reason", "Not a CES conversation")
         logger.info(f"Skipping session {session_id}: {reason}")
@@ -998,6 +1022,20 @@ def handle_event():
     agent_display_names = fetch_ces_agent_display_names(
         session, ces_project_id, ces_location, ces_app_id
     )
+
+    # Wait any remaining INITIAL_DELAY_SECONDS before querying Cloud Logging so final entries are indexed
+    if not slept_for_logging_delay and INITIAL_DELAY_SECONDS > 0:
+        remaining_delay = INITIAL_DELAY_SECONDS - (time.monotonic() - request_started_at)
+        if remaining_delay > 0:
+            time.sleep(remaining_delay)
+        slept_for_logging_delay = True
+
+    if not audit_fetched_early:
+        logger.info(
+            f"Fetching Dialogflow audit logs for session {session_id} in project {df_project_id}..."
+        )
+        audit_entries = fetch_dialogflow_logs(session, df_project_id, session_id)
+        _ensure_trigger_entry(audit_entries, event_info.get("audit_log_entry"))
 
     # Fetch Dialogflow incoming_call logs and CES response logs
     incoming_call_entries = fetch_incoming_call_logs(session, df_project_id, session_id)
