@@ -82,6 +82,7 @@ APP_CONFIGS_STR = os.getenv("APP_CONFIGS", "[]")
 REDACT_PII = os.getenv("REDACT_PII", "true").strip().lower() in ("true", "1", "yes")
 INITIAL_DELAY_SECONDS = float(os.getenv("INITIAL_DELAY_SECONDS", "2.0"))
 SKIP_IF_TRACE_EXISTS = os.getenv("SKIP_IF_TRACE_EXISTS", "true").strip().lower() in ("true", "1", "yes")
+INCLUDE_CLOUD_LOGS = os.getenv("INCLUDE_CLOUD_LOGS", "true").strip().lower() in ("true", "1", "yes")
 
 # OTLP/HTTP exporter configuration (standard OpenTelemetry environment variable names)
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
@@ -201,6 +202,7 @@ if REDACT_PII and OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT.upper() in (
         OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT,
     )
 logger.info(f"Skip if trace exists: {SKIP_IF_TRACE_EXISTS}")
+logger.info(f"Cloud Logging enrichment enabled: {INCLUDE_CLOUD_LOGS}")
 logger.info(
     f"OTLP export target: endpoint={_startup_endpoint}, protocol={OTEL_EXPORTER_OTLP_PROTOCOL}, "
     f"service_name={OTEL_SERVICE_NAME}, gcp_auth={is_gcp_telemetry_endpoint(_startup_endpoint)}"
@@ -1139,7 +1141,7 @@ def handle_event():
     audit_fetched_early = False
     slept_for_logging_delay = False
 
-    if needs_profile_lookup:
+    if needs_profile_lookup and INCLUDE_CLOUD_LOGS:
         if INITIAL_DELAY_SECONDS > 0:
             time.sleep(INITIAL_DELAY_SECONDS)
             slept_for_logging_delay = True
@@ -1229,33 +1231,38 @@ def handle_event():
         session, ces_project_id, ces_location, ces_app_id
     )
 
-    # Wait any remaining INITIAL_DELAY_SECONDS before querying Cloud Logging so final entries are indexed
-    if not slept_for_logging_delay and INITIAL_DELAY_SECONDS > 0:
-        remaining_delay = INITIAL_DELAY_SECONDS - (time.monotonic() - request_started_at)
-        if remaining_delay > 0:
-            time.sleep(remaining_delay)
-        slept_for_logging_delay = True
+    if INCLUDE_CLOUD_LOGS:
+        # Wait any remaining INITIAL_DELAY_SECONDS before querying Cloud Logging so final entries are indexed
+        if not slept_for_logging_delay and INITIAL_DELAY_SECONDS > 0:
+            remaining_delay = INITIAL_DELAY_SECONDS - (time.monotonic() - request_started_at)
+            if remaining_delay > 0:
+                time.sleep(remaining_delay)
+            slept_for_logging_delay = True
 
-    log_start_time, log_end_time = _compute_log_time_window(event_info, conv=conv)
-    logger.info(
-        f"Fetching Cloud Logging entries for session {session_id} "
-        f"(df_project={df_project_id}, ces_project={ces_project_id})..."
-    )
-    fetched_audit_entries, incoming_call_entries, ces_response_entries = fetch_conversation_logs(
-        session,
-        df_project_id=df_project_id,
-        ces_project_id=ces_project_id,
-        session_id=session_id,
-        include_audit=not audit_fetched_early,
-        include_incoming_call=True,
-        include_ces_responses=True,
-        start_time=log_start_time,
-        end_time=log_end_time,
-    )
-    if not audit_fetched_early:
-        audit_entries = _ensure_trigger_entry(
-            fetched_audit_entries, event_info.get("audit_log_entry")
+        log_start_time, log_end_time = _compute_log_time_window(event_info, conv=conv)
+        logger.info(
+            f"Fetching Cloud Logging entries for session {session_id} "
+            f"(df_project={df_project_id}, ces_project={ces_project_id})..."
         )
+        fetched_audit_entries, incoming_call_entries, ces_response_entries = fetch_conversation_logs(
+            session,
+            df_project_id=df_project_id,
+            ces_project_id=ces_project_id,
+            session_id=session_id,
+            include_audit=not audit_fetched_early,
+            include_incoming_call=True,
+            include_ces_responses=True,
+            start_time=log_start_time,
+            end_time=log_end_time,
+        )
+        if not audit_fetched_early:
+            audit_entries = _ensure_trigger_entry(
+                fetched_audit_entries, event_info.get("audit_log_entry")
+            )
+    else:
+        audit_entries = _ensure_trigger_entry([], event_info.get("audit_log_entry"))
+        incoming_call_entries = []
+        ces_response_entries = []
 
     logger.info(
         f"Session {session_id}: fetched {len(turns)} turn(s), "

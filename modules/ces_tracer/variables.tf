@@ -79,6 +79,12 @@ variable "initial_delay_seconds" {
   default     = 2
 }
 
+variable "include_cloud_logs" {
+  type        = bool
+  description = "Whether to query Cloud Logging for Dialogflow audit logs, Telephony incoming_call events, and CES response logs (supervisor detections and turn_completed). Set to false on high-volume CXAS deployments to avoid Cloud Logging read quota limits (60 reads/min default) and omit roles/logging.viewer and roles/logging.privateLogViewer IAM bindings; traces are still built from the CompleteConversation event and CES GetConversation API."
+  default     = true
+}
+
 variable "grant_project_iam_roles" {
   type        = bool
   description = "Whether to let the module automatically create the project-level IAM role bindings for Cloud Run, Cloud Logging, Cloud Trace, and Pub/Sub. Set to false if these are managed externally (e.g., via a project factory)."

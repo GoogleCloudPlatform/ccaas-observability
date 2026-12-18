@@ -92,6 +92,7 @@ module "ces_tracer" {
   ack_deadline_seconds        = var.ces_tracer.ack_deadline_seconds
   skip_if_trace_exists        = var.ces_tracer.skip_if_trace_exists
   initial_delay_seconds       = var.ces_tracer.initial_delay_seconds
+  include_cloud_logs          = var.ces_tracer.include_cloud_logs
   grant_project_iam_roles     = var.ces_tracer.grant_project_iam_roles
   enable_apis                 = var.ces_tracer.enable_apis
   service_name                = var.ces_tracer.service_name

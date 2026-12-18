@@ -153,6 +153,9 @@ variable "ces_tracer" {
     # Number of seconds to wait before querying Cloud Logging so final conversation log entries are indexed.
     initial_delay_seconds = optional(number, 2)
 
+    # Whether to query Cloud Logging for Dialogflow audit, incoming_call, and CES response logs (set false for 0 Logging reads on high-volume deployments and to omit logging viewer IAM bindings).
+    include_cloud_logs = optional(bool, true)
+
     # Whether to let the ces_tracer module automatically create project-level IAM role bindings.
     grant_project_iam_roles = optional(bool, true)
 

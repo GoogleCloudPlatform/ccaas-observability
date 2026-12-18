@@ -1328,6 +1328,75 @@ class TestBatchedLogFetching(unittest.TestCase):
         # No timestamps yields (None, None)
         self.assertEqual(main._compute_log_time_window({}), (None, None))
 
+    def test_include_cloud_logs_false_skips_sleep_and_logging_while_exporting_trace(self):
+        from datetime import datetime, timezone
+
+        event = {
+            "insertId": "evt-no-logs",
+            "timestamp": "2026-10-02T12:00:10Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/default-df-proj/locations/eu/conversations/sess-no-logs",
+                "response": {
+                    "conversationProfile": "projects/default-df-proj/locations/eu/conversationProfiles/static-prof-1",
+                    "startTime": "2026-10-02T12:00:00Z",
+                    "endTime": "2026-10-02T12:00:10Z",
+                },
+            },
+        }
+        with patch.object(main, "INCLUDE_CLOUD_LOGS", False), \
+                patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep") as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.trace_exists", return_value=False), \
+                patch("main.fetch_ces_conversation", return_value=TestIdempotencyGuard._conv()), \
+                patch("main.fetch_ces_agent_display_names", return_value={}), \
+                patch("main.fetch_dialogflow_logs") as mock_df_logs, \
+                patch("main.fetch_conversation_logs") as mock_conv_logs, \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = TestCESTracerMain._invoke_endpoint(self, event)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        mock_sleep.assert_not_called()
+        mock_df_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
+        mock_write.assert_called_once()
+        written_spans = mock_write.call_args[0][1]
+        root_span = next(s for s in written_spans if s["parent_span_id"] == "")
+        self.assertEqual(root_span["start_time"], datetime(2026, 10, 2, 12, 0, 0, tzinfo=timezone.utc))
+        self.assertEqual(root_span["end_time"], datetime(2026, 10, 2, 12, 0, 10, tzinfo=timezone.utc))
+        self.assertIn("CompleteConversation", [s["display_name"] for s in written_spans])
+
+    def test_include_cloud_logs_false_never_queries_logging_when_profile_missing(self):
+        event_without_profile = {
+            "insertId": "evt-no-prof-disabled",
+            "timestamp": "2026-10-02T12:00:05Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/default-df-proj/locations/eu/conversations/sess-no-prof",
+                "response": {
+                    "name": "projects/default-df-proj/locations/eu/conversations/sess-no-prof",
+                    "endTime": "2026-10-02T12:00:05Z",
+                },
+            },
+        }
+        with patch.object(main, "INCLUDE_CLOUD_LOGS", False), \
+                patch.object(main, "INITIAL_DELAY_SECONDS", 2.0), \
+                patch("main.time.sleep") as mock_sleep, \
+                patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_dialogflow_logs") as mock_df_logs, \
+                patch("main.fetch_conversation_logs") as mock_conv_logs:
+            body, status = TestCESTracerMain._invoke_endpoint(self, event_without_profile)
+
+        self.assertEqual(status, 200)
+        self.assertIn("Skipped non-CES conversation", body)
+        mock_sleep.assert_not_called()
+        mock_df_logs.assert_not_called()
+        mock_conv_logs.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
