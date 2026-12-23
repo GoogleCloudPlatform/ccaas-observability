@@ -166,6 +166,20 @@ class OtlpRetryableError(OtlpExportError):
     """Transient OTLP export error (e.g., HTTP 429/5xx or network error) that Pub/Sub should retry."""
 
 
+class CloudLoggingRetryableError(Exception):
+    """Transient Cloud Logging API error (HTTP 429/5xx or network error) deferred to Pub/Sub retry."""
+
+    def __init__(self, message: str, status_code: int = 503):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _compact_error_text(text: Any, max_bytes: int = 512) -> str:
+    """Collapses multi-line error payloads into a compact single-line string for log warnings."""
+    collapsed = " ".join(str(text or "").split())
+    return truncate_str(collapsed, max_bytes)
+
+
 try:
     APP_CONFIGS = json.loads(APP_CONFIGS_STR)
     if not isinstance(APP_CONFIGS, list):
@@ -552,7 +566,11 @@ def _query_logging_entries(
     log_filter: str,
     max_pages: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Queries Cloud Logging v2 entries:list REST API and returns matching log entry dicts."""
+    """Queries Cloud Logging v2 entries:list REST API and returns matching log entry dicts.
+
+    Raises CloudLoggingRetryableError on transient HTTP 429/5xx or network errors so Pub/Sub's
+    native retry/backoff can redeliver later. Permanent 4xx responses (e.g. 400/403/404) fail open.
+    """
     url = "https://logging.googleapis.com/v2/entries:list"
     entries: List[Dict[str, Any]] = []
     page_token = ""
@@ -569,20 +587,38 @@ def _query_logging_entries(
 
         try:
             resp = session.post(url, json=req_body, timeout=25)
-            if resp.status_code != 200:
-                logger.warning(
-                    f"Cloud Logging API returned status {resp.status_code}: {resp.text}"
-                )
-                break
-            data = resp.json()
-            page_entries = data.get("entries")
-            if isinstance(page_entries, list) and page_entries:
-                entries.extend(page_entries)
-            page_token = data.get("nextPageToken", "")
-            if not page_token:
-                break
         except Exception as e:
-            logger.warning(f"Error querying Cloud Logging in project {project_id}: {e}")
+            msg = f"Error querying Cloud Logging in project {project_id}: {_compact_error_text(e)}"
+            logger.warning(msg)
+            raise CloudLoggingRetryableError(msg, status_code=503) from e
+
+        status_code = getattr(resp, "status_code", 0)
+        if status_code == 429 or status_code >= 500:
+            compact_body = _compact_error_text(getattr(resp, "text", ""))
+            msg = f"Cloud Logging API returned status {status_code} in project {project_id}: {compact_body}"
+            logger.warning(msg)
+            raise CloudLoggingRetryableError(
+                msg, status_code=429 if status_code == 429 else 503
+            )
+        if status_code != 200:
+            compact_body = _compact_error_text(getattr(resp, "text", ""))
+            logger.warning(
+                f"Cloud Logging API returned status {status_code} in project {project_id}: {compact_body}"
+            )
+            break
+
+        try:
+            data = resp.json()
+        except Exception as e:
+            logger.warning(
+                f"Failed to parse Cloud Logging response in project {project_id}: {_compact_error_text(e)}"
+            )
+            break
+        page_entries = data.get("entries")
+        if isinstance(page_entries, list) and page_entries:
+            entries.extend(page_entries)
+        page_token = data.get("nextPageToken", "")
+        if not page_token:
             break
 
     return entries
@@ -1150,13 +1186,20 @@ def handle_event():
             f"ConversationProfile missing from event for session {session_id}; "
             f"fetching Dialogflow audit logs in project {df_project_id}..."
         )
-        audit_entries = fetch_dialogflow_logs(
-            session,
-            df_project_id,
-            session_id,
-            start_time=early_start,
-            end_time=early_end,
-        )
+        try:
+            audit_entries = fetch_dialogflow_logs(
+                session,
+                df_project_id,
+                session_id,
+                start_time=early_start,
+                end_time=early_end,
+            )
+        except CloudLoggingRetryableError as e:
+            retry_status = 429 if e.status_code == 429 else 503
+            logger.warning(
+                f"Deferring session {session_id} for Pub/Sub retry (HTTP {retry_status}): {e}"
+            )
+            return f"Transient error querying Cloud Logging: {e}", retry_status
         _ensure_trigger_entry(audit_entries, event_info.get("audit_log_entry"))
         audit_fetched_early = True
 
@@ -1244,17 +1287,24 @@ def handle_event():
             f"Fetching Cloud Logging entries for session {session_id} "
             f"(df_project={df_project_id}, ces_project={ces_project_id})..."
         )
-        fetched_audit_entries, incoming_call_entries, ces_response_entries = fetch_conversation_logs(
-            session,
-            df_project_id=df_project_id,
-            ces_project_id=ces_project_id,
-            session_id=session_id,
-            include_audit=not audit_fetched_early,
-            include_incoming_call=True,
-            include_ces_responses=True,
-            start_time=log_start_time,
-            end_time=log_end_time,
-        )
+        try:
+            fetched_audit_entries, incoming_call_entries, ces_response_entries = fetch_conversation_logs(
+                session,
+                df_project_id=df_project_id,
+                ces_project_id=ces_project_id,
+                session_id=session_id,
+                include_audit=not audit_fetched_early,
+                include_incoming_call=True,
+                include_ces_responses=True,
+                start_time=log_start_time,
+                end_time=log_end_time,
+            )
+        except CloudLoggingRetryableError as e:
+            retry_status = 429 if e.status_code == 429 else 503
+            logger.warning(
+                f"Deferring session {session_id} for Pub/Sub retry (HTTP {retry_status}): {e}"
+            )
+            return f"Transient error querying Cloud Logging: {e}", retry_status
         if not audit_fetched_early:
             audit_entries = _ensure_trigger_entry(
                 fetched_audit_entries, event_info.get("audit_log_entry")

@@ -1,3 +1,17 @@
+## Unreleased
+
+**Bug Fixes & Improvements**
+*   **CXAS Tracer — Cloud Logging Quota & Scaling Improvements (`ces_tracing`, `modules/ces_tracer`, PREVIEW):**
+    *   **Short-Circuit Non-CES & Duplicate Calls:** `handle_event()` now resolves the target CXAS app directly from `CompleteConversation.protoPayload.response.conversationProfile` (or explicit `ces_app_id`/`ces_location`) and evaluates `trace_exists` and `GetConversation` *before* waiting `INITIAL_DELAY_SECONDS` or querying Cloud Logging — cutting Cloud Logging reads to **0** for non-CES Dialogflow CX conversations, Pub/Sub duplicates, and empty conversations. Also falls back to `CompleteConversation.response.startTime` when `CreateConversation` logs are absent.
+    *   **Batched Cloud Logging Queries & Timestamp Bounds:** Combines Dialogflow audit, `incoming_call`, and `ces.googleapis.com/responses` queries into **1** `logging.googleapis.com/v2/entries:list` call when Dialogflow and CXAS share a project (2 when cross-project), bounded by a padded RFC3339 UTC timestamp window (`±15m` around conversation start/end) — tripling headroom under Cloud Logging's default `60 reads/min` quota.
+    *   **Optional `include_cloud_logs` Toggle & IAM Gating:** Added `include_cloud_logs` (default `true`, env `INCLUDE_CLOUD_LOGS`) on `modules/ces_tracer` and the root `ces_tracer` object. Setting `include_cloud_logs = false` eliminates all Cloud Logging read queries (`0 reads/call`), skips `INITIAL_DELAY_SECONDS`, omits `roles/logging.viewer` and `roles/logging.privateLogViewer` IAM bindings, and reconstructs the full CXAS turn/LLM/tool/callback trace directly from the `CompleteConversation` trigger and CES `GetConversation` API.
+    *   **Native Pub/Sub Retry on Cloud Logging `429`/`5xx` & Compact Warnings:** Raises `CloudLoggingRetryableError` on transient `429`/`5xx`/network errors from Cloud Logging so `handle_event()` returns HTTP `429`/`503` before writing spans — letting Pub/Sub's native exponential backoff (`10s–600s`, 24h retention) redeliver cleanly rather than writing partial traces — while permanent `4xx` errors still fail open. Multi-line API error responses are collapsed into compact single-line warnings.
+
+**Rollout & Upgrade Instructions**
+*   **CXAS Tracer:** Rebuild and push the `ces-tracer` container image (`ces_tracing/build_and_push.sh`), update `ces_tracer.image_url` in your Terraform configuration, and run `terraform apply`. `include_cloud_logs` defaults to `true` (fully backwards-compatible); set `ces_tracer.include_cloud_logs = false` on high-volume CXAS deployments (or projects restricting `roles/logging.privateLogViewer`) to disable Cloud Logging reads and remove the `roles/logging.viewer` / `roles/logging.privateLogViewer` bindings in-place.
+
+---
+
 ## Release 2026-12
 
 **New Features & Improvements**

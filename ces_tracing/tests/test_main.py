@@ -1398,5 +1398,109 @@ class TestBatchedLogFetching(unittest.TestCase):
         mock_conv_logs.assert_not_called()
 
 
+class TestCloudLoggingRetryHandling(unittest.TestCase):
+    """Transient Cloud Logging 429/5xx/network errors defer to Pub/Sub; permanent 4xx fail open."""
+
+    def setUp(self):
+        main._profile_cache.clear()
+        main._project_id_cache.clear()
+        main._agent_display_names_cache.clear()
+
+    _invoke_endpoint = TestCESTracerMain._invoke_endpoint
+    _audit_event = staticmethod(TestIdempotencyGuard._audit_event)
+    _conv = staticmethod(TestIdempotencyGuard._conv)
+
+    def test_query_logging_entries_raises_retryable_on_429_and_logs_single_line(self):
+        session = MagicMock()
+        multiline_429 = '{\n  "error": {\n    "code": 429,\n    "message": "Quota exceeded"\n  }\n}'
+        session.post.return_value = MagicMock(status_code=429, text=multiline_429)
+
+        with self.assertLogs("ces_tracer_app", level="WARNING") as cm:
+            with self.assertRaises(main.CloudLoggingRetryableError) as ctx:
+                main._query_logging_entries(session, "proj-a", 'logName="x"')
+
+        self.assertEqual(ctx.exception.status_code, 429)
+        self.assertEqual(len(cm.output), 1)
+        self.assertNotIn("\n", cm.output[0])
+        self.assertIn("Quota exceeded", cm.output[0])
+
+    def test_query_logging_entries_raises_503_on_5xx_and_network_errors(self):
+        for status_code in (500, 502, 503):
+            session = MagicMock()
+            session.post.return_value = MagicMock(status_code=status_code, text="backend unavailable")
+            with self.assertRaises(main.CloudLoggingRetryableError) as ctx:
+                main._query_logging_entries(session, "proj-a", 'logName="x"')
+            self.assertEqual(ctx.exception.status_code, 503)
+
+        net_session = MagicMock()
+        net_session.post.side_effect = RuntimeError("connection reset\nby peer")
+        with self.assertLogs("ces_tracer_app", level="WARNING") as cm:
+            with self.assertRaises(main.CloudLoggingRetryableError) as ctx:
+                main._query_logging_entries(net_session, "proj-a", 'logName="x"')
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertNotIn("\n", cm.output[0])
+
+    def test_query_logging_entries_fails_open_on_permanent_4xx(self):
+        for status_code in (400, 403, 404):
+            session = MagicMock()
+            session.post.return_value = MagicMock(status_code=status_code, text="permission\ndenied")
+            with self.assertLogs("ces_tracer_app", level="WARNING") as cm:
+                entries = main._query_logging_entries(session, "proj-a", 'logName="x"')
+            self.assertEqual(entries, [])
+            self.assertNotIn("\n", cm.output[0])
+
+    def test_handle_event_returns_429_or_503_without_writing_spans_on_retryable_logging_error(self):
+        for err_status in (429, 503):
+            err = main.CloudLoggingRetryableError("quota exceeded", status_code=err_status)
+            with patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                    patch("main.trace_exists", return_value=False), \
+                    patch("main.fetch_ces_conversation", return_value=self._conv()), \
+                    patch("main.fetch_ces_agent_display_names", return_value={}), \
+                    patch("main.fetch_conversation_logs", side_effect=err), \
+                    patch("main.write_trace_spans") as mock_write:
+                body, status = self._invoke_endpoint(self._audit_event("sess-log-retry"))
+            self.assertEqual(status, err_status)
+            self.assertIn("Transient error querying Cloud Logging", body)
+            mock_write.assert_not_called()
+
+    def test_handle_event_returns_429_on_early_profile_lookup_quota_error(self):
+        event_without_profile = {
+            "insertId": "evt-early-429",
+            "timestamp": "2026-10-02T10:00:05Z",
+            "protoPayload": {
+                "serviceName": "dialogflow.googleapis.com",
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/default-df-proj/locations/eu/conversations/sess-early-429",
+                "response": {
+                    "name": "projects/default-df-proj/locations/eu/conversations/sess-early-429",
+                    "endTime": "2026-10-02T10:00:05Z",
+                },
+            },
+        }
+        err = main.CloudLoggingRetryableError("quota exceeded", status_code=429)
+        with patch("main.get_authorized_session", return_value=(MagicMock(), "default-df-proj")), \
+                patch("main.fetch_dialogflow_logs", side_effect=err), \
+                patch("main.write_trace_spans") as mock_write:
+            body, status = self._invoke_endpoint(event_without_profile)
+
+        self.assertEqual(status, 429)
+        self.assertIn("Transient error querying Cloud Logging", body)
+        mock_write.assert_not_called()
+
+    def test_handle_event_exports_trace_when_cloud_logging_returns_403(self):
+        mock_session = MagicMock()
+        mock_session.post.return_value = MagicMock(status_code=403, text="missing logging.viewer")
+        with patch("main.get_authorized_session", return_value=(mock_session, "default-df-proj")), \
+                patch("main.trace_exists", return_value=False), \
+                patch("main.fetch_ces_conversation", return_value=self._conv()), \
+                patch("main.fetch_ces_agent_display_names", return_value={}), \
+                patch("main.write_trace_spans", return_value=True) as mock_write:
+            body, status = self._invoke_endpoint(self._audit_event("sess-log-403"))
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+        mock_write.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
