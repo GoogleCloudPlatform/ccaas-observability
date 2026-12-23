@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -2036,6 +2037,72 @@ class TestCESTransform(unittest.TestCase):
         spans = convert_to_trace_spans(conv, [], [], [], "my-proj", "sess-fallback", redact_pii=True)
         root_span = next(s for s in spans if s["parent_span_id"] == "")
         self.assertEqual(root_span["attributes"]["gen_ai.agent.name"], "greeting_agent")
+
+    def test_complete_conversation_start_time_fallback_and_precedence(self):
+        conv = {
+            "name": "projects/my-proj/locations/eu/apps/app-1/conversations/sess-times",
+            "turns": [
+                {
+                    "messages": [],
+                    "rootSpan": {
+                        "name": "Turn",
+                        "startTime": "2026-10-02T10:00:05Z",
+                        "endTime": "2026-10-02T10:00:08Z",
+                        "childSpans": [],
+                    },
+                }
+            ],
+        }
+        complete_entry = {
+            "insertId": "evt-complete",
+            "timestamp": "2026-10-02T10:00:10Z",
+            "protoPayload": {
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CompleteConversation",
+                "resourceName": "projects/my-proj/locations/eu/conversations/sess-times",
+                "response": {
+                    "startTime": "2026-10-02T10:00:02Z",
+                    "endTime": "2026-10-02T10:00:10Z",
+                },
+            },
+        }
+        create_entry = {
+            "insertId": "evt-create",
+            "timestamp": "2026-10-02T10:00:01Z",
+            "protoPayload": {
+                "methodName": "google.cloud.dialogflow.v2beta1.Conversations.CreateConversation",
+                "resourceName": "projects/my-proj/locations/eu/conversations/sess-times",
+                "response": {
+                    "startTime": "2026-10-02T10:00:01Z",
+                },
+            },
+        }
+        connect_entry = {
+            "insertId": "evt-connect",
+            "timestamp": "2026-10-02T10:00:00Z",
+            "jsonPayload": {"action": "connectCall"},
+        }
+
+        # 1. CompleteConversation alone supplies both start_time and end_time (earlier than turn 1)
+        spans_only_complete = convert_to_trace_spans(
+            conv, [complete_entry], [], [], "my-proj", "sess-times"
+        )
+        root_only_complete = next(s for s in spans_only_complete if s["parent_span_id"] == "")
+        self.assertEqual(root_only_complete["start_time"], datetime(2026, 10, 2, 10, 0, 2, tzinfo=timezone.utc))
+        self.assertEqual(root_only_complete["end_time"], datetime(2026, 10, 2, 10, 0, 10, tzinfo=timezone.utc))
+
+        # 2. CreateConversation still takes precedence over CompleteConversation.response.startTime
+        spans_with_create = convert_to_trace_spans(
+            conv, [complete_entry, create_entry], [], [], "my-proj", "sess-times"
+        )
+        root_with_create = next(s for s in spans_with_create if s["parent_span_id"] == "")
+        self.assertEqual(root_with_create["start_time"], datetime(2026, 10, 2, 10, 0, 1, tzinfo=timezone.utc))
+
+        # 3. incoming_call connectCall is not overwritten by CompleteConversation.response.startTime
+        spans_with_connect = convert_to_trace_spans(
+            conv, [complete_entry], [connect_entry], [], "my-proj", "sess-times"
+        )
+        root_with_connect = next(s for s in spans_with_connect if s["parent_span_id"] == "")
+        self.assertEqual(root_with_connect["start_time"], datetime(2026, 10, 2, 10, 0, 0, tzinfo=timezone.utc))
 
 
 if __name__ == "__main__":

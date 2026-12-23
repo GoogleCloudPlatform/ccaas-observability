@@ -14,6 +14,7 @@
 
 """Cloud Run service for ingesting CES conversation traces via OTLP/HTTP."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import math
@@ -60,6 +61,7 @@ from transform import (
     hash_to_span_id,
     hash_to_trace_id,
     parse_ces_agent_resource,
+    parse_time,
     resolve_capture_content,
     truncate_str,
 )
@@ -80,6 +82,7 @@ APP_CONFIGS_STR = os.getenv("APP_CONFIGS", "[]")
 REDACT_PII = os.getenv("REDACT_PII", "true").strip().lower() in ("true", "1", "yes")
 INITIAL_DELAY_SECONDS = float(os.getenv("INITIAL_DELAY_SECONDS", "2.0"))
 SKIP_IF_TRACE_EXISTS = os.getenv("SKIP_IF_TRACE_EXISTS", "true").strip().lower() in ("true", "1", "yes")
+INCLUDE_CLOUD_LOGS = os.getenv("INCLUDE_CLOUD_LOGS", "true").strip().lower() in ("true", "1", "yes")
 
 # OTLP/HTTP exporter configuration (standard OpenTelemetry environment variable names)
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
@@ -163,6 +166,20 @@ class OtlpRetryableError(OtlpExportError):
     """Transient OTLP export error (e.g., HTTP 429/5xx or network error) that Pub/Sub should retry."""
 
 
+class CloudLoggingRetryableError(Exception):
+    """Transient Cloud Logging API error (HTTP 429/5xx or network error) deferred to Pub/Sub retry."""
+
+    def __init__(self, message: str, status_code: int = 503):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _compact_error_text(text: Any, max_bytes: int = 512) -> str:
+    """Collapses multi-line error payloads into a compact single-line string for log warnings."""
+    collapsed = " ".join(str(text or "").split())
+    return truncate_str(collapsed, max_bytes)
+
+
 try:
     APP_CONFIGS = json.loads(APP_CONFIGS_STR)
     if not isinstance(APP_CONFIGS, list):
@@ -199,6 +216,7 @@ if REDACT_PII and OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT.upper() in (
         OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT,
     )
 logger.info(f"Skip if trace exists: {SKIP_IF_TRACE_EXISTS}")
+logger.info(f"Cloud Logging enrichment enabled: {INCLUDE_CLOUD_LOGS}")
 logger.info(
     f"OTLP export target: endpoint={_startup_endpoint}, protocol={OTEL_EXPORTER_OTLP_PROTOCOL}, "
     f"service_name={OTEL_SERVICE_NAME}, gcp_auth={is_gcp_telemetry_endpoint(_startup_endpoint)}"
@@ -548,7 +566,11 @@ def _query_logging_entries(
     log_filter: str,
     max_pages: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Queries Cloud Logging v2 entries:list REST API and returns matching log entry dicts."""
+    """Queries Cloud Logging v2 entries:list REST API and returns matching log entry dicts.
+
+    Raises CloudLoggingRetryableError on transient HTTP 429/5xx or network errors so Pub/Sub's
+    native retry/backoff can redeliver later. Permanent 4xx responses (e.g. 400/403/404) fail open.
+    """
     url = "https://logging.googleapis.com/v2/entries:list"
     entries: List[Dict[str, Any]] = []
     page_token = ""
@@ -565,58 +587,273 @@ def _query_logging_entries(
 
         try:
             resp = session.post(url, json=req_body, timeout=25)
-            if resp.status_code != 200:
-                logger.warning(
-                    f"Cloud Logging API returned status {resp.status_code}: {resp.text}"
-                )
-                break
-            data = resp.json()
-            page_entries = data.get("entries")
-            if isinstance(page_entries, list) and page_entries:
-                entries.extend(page_entries)
-            page_token = data.get("nextPageToken", "")
-            if not page_token:
-                break
         except Exception as e:
-            logger.warning(f"Error querying Cloud Logging in project {project_id}: {e}")
+            msg = f"Error querying Cloud Logging in project {project_id}: {_compact_error_text(e)}"
+            logger.warning(msg)
+            raise CloudLoggingRetryableError(msg, status_code=503) from e
+
+        status_code = getattr(resp, "status_code", 0)
+        if status_code == 429 or status_code >= 500:
+            compact_body = _compact_error_text(getattr(resp, "text", ""))
+            msg = f"Cloud Logging API returned status {status_code} in project {project_id}: {compact_body}"
+            logger.warning(msg)
+            raise CloudLoggingRetryableError(
+                msg, status_code=429 if status_code == 429 else 503
+            )
+        if status_code != 200:
+            compact_body = _compact_error_text(getattr(resp, "text", ""))
+            logger.warning(
+                f"Cloud Logging API returned status {status_code} in project {project_id}: {compact_body}"
+            )
+            break
+
+        try:
+            data = resp.json()
+        except Exception as e:
+            logger.warning(
+                f"Failed to parse Cloud Logging response in project {project_id}: {_compact_error_text(e)}"
+            )
+            break
+        page_entries = data.get("entries")
+        if isinstance(page_entries, list) and page_entries:
+            entries.extend(page_entries)
+        page_token = data.get("nextPageToken", "")
+        if not page_token:
             break
 
     return entries
 
 
-def fetch_dialogflow_logs(
-    session: AuthorizedSession, project_id: str, session_id: str
-) -> List[Dict[str, Any]]:
-    """Fetches Dialogflow Cloud Audit Logs (data_access) for a conversation session."""
-    log_filter = (
-        f'logName="projects/{project_id}/logs/cloudaudit.googleapis.com%2Fdata_access" '
+LOG_SUFFIX_DIALOGFLOW_AUDIT = "/logs/cloudaudit.googleapis.com%2Fdata_access"
+LOG_SUFFIX_INCOMING_CALL = "/logs/dialogflow.googleapis.com%2Fincoming_call"
+LOG_SUFFIX_CES_RESPONSES = "/logs/ces.googleapis.com%2Fresponses"
+
+
+def _format_rfc3339_utc(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _compute_log_time_window(
+    event_info: Optional[Dict[str, Any]],
+    conv: Optional[Dict[str, Any]] = None,
+    padding_minutes: int = 15,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Computes a padded RFC3339 UTC (start, end) window around a conversation for Cloud Logging queries."""
+    start_times: List[datetime] = []
+    end_times: List[datetime] = []
+
+    trigger_entry = event_info.get("audit_log_entry") if isinstance(event_info, dict) else None
+    if isinstance(trigger_entry, dict):
+        proto = trigger_entry.get("protoPayload")
+        resp_obj = proto.get("response") if isinstance(proto, dict) and isinstance(proto.get("response"), dict) else {}
+        for ts in (resp_obj.get("startTime"),):
+            parsed = parse_time(ts)
+            if parsed is not None:
+                start_times.append(parsed)
+        for ts in (resp_obj.get("endTime"), trigger_entry.get("timestamp")):
+            parsed = parse_time(ts)
+            if parsed is not None:
+                end_times.append(parsed)
+
+    if isinstance(conv, dict):
+        parsed_conv_start = parse_time(conv.get("startTime"))
+        if parsed_conv_start is not None:
+            start_times.append(parsed_conv_start)
+        parsed_conv_end = parse_time(conv.get("endTime"))
+        if parsed_conv_end is not None:
+            end_times.append(parsed_conv_end)
+        for turn in conv.get("turns") or []:
+            if not isinstance(turn, dict):
+                continue
+            root_span = turn.get("rootSpan")
+            if not isinstance(root_span, dict):
+                continue
+            st = parse_time(root_span.get("startTime"))
+            et = parse_time(root_span.get("endTime"))
+            if st is not None:
+                start_times.append(st)
+            if et is not None:
+                end_times.append(et)
+
+    all_times = start_times + end_times
+    if not all_times:
+        return None, None
+
+    # Use a wider lookback (60m) if we only have end/event timestamps and no conversation start time.
+    lookback_minutes = padding_minutes if start_times else max(padding_minutes, 60)
+    window_start = min(all_times) - timedelta(minutes=lookback_minutes)
+    window_end = max(all_times) + timedelta(minutes=padding_minutes)
+    return _format_rfc3339_utc(window_start), _format_rfc3339_utc(window_end)
+
+
+def _dialogflow_audit_log_filter(project_id: str, session_id: str) -> str:
+    return (
+        f'logName="projects/{project_id}{LOG_SUFFIX_DIALOGFLOW_AUDIT}" '
         f'AND protoPayload.serviceName="dialogflow.googleapis.com" '
         f'AND (protoPayload.resourceName:"conversations/{session_id}" '
         f'OR protoPayload.response.name:"conversations/{session_id}")'
+    )
+
+
+def _incoming_call_log_filter(project_id: str, session_id: str) -> str:
+    return (
+        f'logName="projects/{project_id}{LOG_SUFFIX_INCOMING_CALL}" '
+        f'AND jsonPayload.conversation:"conversations/{session_id}"'
+    )
+
+
+def _ces_response_log_filter(project_id: str, session_id: str) -> str:
+    return (
+        f'logName="projects/{project_id}{LOG_SUFFIX_CES_RESPONSES}" '
+        f'AND labels.session_id="{session_id}"'
+    )
+
+
+def _combine_log_filters(
+    clauses: List[str],
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+) -> str:
+    if len(clauses) == 1:
+        body = clauses[0]
+    else:
+        body = "(" + " OR ".join(f"({clause})" for clause in clauses) + ")"
+
+    parts: List[str] = []
+    if start_time:
+        parts.append(f'timestamp>="{start_time}"')
+    if end_time:
+        parts.append(f'timestamp<="{end_time}"')
+    if parts:
+        parts.append(f"({body})" if len(clauses) == 1 else body)
+        return " AND ".join(parts)
+    return body
+
+
+def _partition_log_entries(
+    entries: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Splits entries returned by a combined Cloud Logging query into audit, incoming_call, and CES response lists."""
+    audit_entries: List[Dict[str, Any]] = []
+    incoming_call_entries: List[Dict[str, Any]] = []
+    ces_response_entries: List[Dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        log_name = str(entry.get("logName") or "")
+        if log_name.endswith(LOG_SUFFIX_DIALOGFLOW_AUDIT):
+            audit_entries.append(entry)
+        elif log_name.endswith(LOG_SUFFIX_INCOMING_CALL):
+            incoming_call_entries.append(entry)
+        elif log_name.endswith(LOG_SUFFIX_CES_RESPONSES):
+            ces_response_entries.append(entry)
+    return audit_entries, incoming_call_entries, ces_response_entries
+
+
+def fetch_dialogflow_logs(
+    session: AuthorizedSession,
+    project_id: str,
+    session_id: str,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Fetches Dialogflow Cloud Audit Logs (data_access) for a conversation session."""
+    log_filter = _combine_log_filters(
+        [_dialogflow_audit_log_filter(project_id, session_id)],
+        start_time=start_time,
+        end_time=end_time,
     )
     return _query_logging_entries(session, project_id, log_filter, max_pages=10)
 
 
 def fetch_incoming_call_logs(
-    session: AuthorizedSession, project_id: str, session_id: str
+    session: AuthorizedSession,
+    project_id: str,
+    session_id: str,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Fetches Dialogflow Telephony incoming_call logs for a conversation session."""
-    log_filter = (
-        f'logName="projects/{project_id}/logs/dialogflow.googleapis.com%2Fincoming_call" '
-        f'AND jsonPayload.conversation:"conversations/{session_id}"'
+    log_filter = _combine_log_filters(
+        [_incoming_call_log_filter(project_id, session_id)],
+        start_time=start_time,
+        end_time=end_time,
     )
     return _query_logging_entries(session, project_id, log_filter, max_pages=5)
 
 
 def fetch_ces_response_logs(
-    session: AuthorizedSession, project_id: str, session_id: str
+    session: AuthorizedSession,
+    project_id: str,
+    session_id: str,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Fetches CES response logs (for supervisor detections and turnCompleted) for a session."""
-    log_filter = (
-        f'logName="projects/{project_id}/logs/ces.googleapis.com%2Fresponses" '
-        f'AND labels.session_id="{session_id}"'
+    log_filter = _combine_log_filters(
+        [_ces_response_log_filter(project_id, session_id)],
+        start_time=start_time,
+        end_time=end_time,
     )
     return _query_logging_entries(session, project_id, log_filter, max_pages=5)
+
+
+def fetch_conversation_logs(
+    session: AuthorizedSession,
+    df_project_id: str,
+    ces_project_id: str,
+    session_id: str,
+    *,
+    include_audit: bool = True,
+    include_incoming_call: bool = True,
+    include_ces_responses: bool = True,
+    start_time: Optional[str] = None,
+    end_time: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Fetches conversation Cloud Logging streams with minimal entries:list API calls.
+
+    Combines all requested streams into 1 entries:list request when df_project_id == ces_project_id,
+    or at most 2 requests when Dialogflow and CES live in different projects.
+    """
+    if not (include_audit or include_incoming_call or include_ces_responses):
+        return [], [], []
+
+    audit_entries: List[Dict[str, Any]] = []
+    incoming_call_entries: List[Dict[str, Any]] = []
+    ces_response_entries: List[Dict[str, Any]] = []
+
+    if df_project_id == ces_project_id:
+        clauses: List[str] = []
+        if include_audit:
+            clauses.append(_dialogflow_audit_log_filter(df_project_id, session_id))
+        if include_incoming_call:
+            clauses.append(_incoming_call_log_filter(df_project_id, session_id))
+        if include_ces_responses:
+            clauses.append(_ces_response_log_filter(ces_project_id, session_id))
+        combined_filter = _combine_log_filters(clauses, start_time=start_time, end_time=end_time)
+        entries = _query_logging_entries(session, df_project_id, combined_filter, max_pages=10)
+        return _partition_log_entries(entries)
+
+    df_clauses: List[str] = []
+    if include_audit:
+        df_clauses.append(_dialogflow_audit_log_filter(df_project_id, session_id))
+    if include_incoming_call:
+        df_clauses.append(_incoming_call_log_filter(df_project_id, session_id))
+    if df_clauses:
+        df_filter = _combine_log_filters(df_clauses, start_time=start_time, end_time=end_time)
+        df_entries = _query_logging_entries(session, df_project_id, df_filter, max_pages=10)
+        audit_entries, incoming_call_entries, _ = _partition_log_entries(df_entries)
+
+    if include_ces_responses:
+        ces_filter = _combine_log_filters(
+            [_ces_response_log_filter(ces_project_id, session_id)],
+            start_time=start_time,
+            end_time=end_time,
+        )
+        ces_entries = _query_logging_entries(session, ces_project_id, ces_filter, max_pages=5)
+        _, _, ces_response_entries = _partition_log_entries(ces_entries)
+
+    return audit_entries, incoming_call_entries, ces_response_entries
 
 
 def _to_otlp_any_value(val: Any) -> AnyValue:
@@ -889,6 +1126,18 @@ def write_trace_spans(
     raise OtlpRetryableError(msg)
 
 
+def _ensure_trigger_entry(
+    audit_entries: List[Dict[str, Any]], trigger_entry: Any
+) -> List[Dict[str, Any]]:
+    """Appends the triggering CompleteConversation audit log entry if not already present."""
+    if isinstance(trigger_entry, dict):
+        trigger_insert_id = trigger_entry.get("insertId")
+        existing_ids = {e.get("insertId") for e in audit_entries if isinstance(e, dict)}
+        if not trigger_insert_id or trigger_insert_id not in existing_ids:
+            audit_entries.append(trigger_entry)
+    return audit_entries
+
+
 @app.route("/", methods=["POST"])
 def handle_event():
     """Handles Eventarc Audit Log CloudEvents, Pub/Sub push messages, or direct JSON trace requests."""
@@ -917,23 +1166,49 @@ def handle_event():
         return "Missing project_id", 400
     event_info["df_project_id"] = df_project_id
 
-    if INITIAL_DELAY_SECONDS > 0:
-        time.sleep(INITIAL_DELAY_SECONDS)
+    request_started_at = time.monotonic()
 
-    # Fetch Dialogflow audit logs first (also helps resolve conversationProfile if omitted in event)
-    logger.info(f"Fetching Dialogflow audit logs for session {session_id} in project {df_project_id}...")
-    audit_entries = fetch_dialogflow_logs(session, df_project_id, session_id)
+    # Fast-path: resolve target CES app directly when conversation_profile or explicit CES app is known.
+    # Only query Dialogflow audit logs up front as a fallback when both are missing from the event.
+    needs_profile_lookup = not event_info.get("conversation_profile") and not (
+        event_info.get("ces_location") and event_info.get("ces_app_id")
+    )
+    audit_entries: List[Dict[str, Any]] = []
+    audit_fetched_early = False
+    slept_for_logging_delay = False
 
-    # Ensure the triggering CompleteConversation audit log entry is present even if Logging indexing lagged
-    trigger_entry = event_info.get("audit_log_entry")
-    if isinstance(trigger_entry, dict):
-        trigger_insert_id = trigger_entry.get("insertId")
-        existing_ids = {e.get("insertId") for e in audit_entries if isinstance(e, dict)}
-        if not trigger_insert_id or trigger_insert_id not in existing_ids:
-            audit_entries.append(trigger_entry)
+    if needs_profile_lookup and INCLUDE_CLOUD_LOGS:
+        if INITIAL_DELAY_SECONDS > 0:
+            time.sleep(INITIAL_DELAY_SECONDS)
+            slept_for_logging_delay = True
+        early_start, early_end = _compute_log_time_window(event_info)
+        logger.info(
+            f"ConversationProfile missing from event for session {session_id}; "
+            f"fetching Dialogflow audit logs in project {df_project_id}..."
+        )
+        try:
+            audit_entries = fetch_dialogflow_logs(
+                session,
+                df_project_id,
+                session_id,
+                start_time=early_start,
+                end_time=early_end,
+            )
+        except CloudLoggingRetryableError as e:
+            retry_status = 429 if e.status_code == 429 else 503
+            logger.warning(
+                f"Deferring session {session_id} for Pub/Sub retry (HTTP {retry_status}): {e}"
+            )
+            return f"Transient error querying Cloud Logging: {e}", retry_status
+        _ensure_trigger_entry(audit_entries, event_info.get("audit_log_entry"))
+        audit_fetched_early = True
 
     # Resolve target CES App (dynamic ConversationProfile lookup or static APP_CONFIGS)
-    target = resolve_ces_target(session, event_info, audit_entries=audit_entries)
+    target = resolve_ces_target(
+        session,
+        event_info,
+        audit_entries=audit_entries if audit_fetched_early else None,
+    )
     if not target.get("is_ces"):
         reason = target.get("reason", "Not a CES conversation")
         logger.info(f"Skipping session {session_id}: {reason}")
@@ -999,9 +1274,45 @@ def handle_event():
         session, ces_project_id, ces_location, ces_app_id
     )
 
-    # Fetch Dialogflow incoming_call logs and CES response logs
-    incoming_call_entries = fetch_incoming_call_logs(session, df_project_id, session_id)
-    ces_response_entries = fetch_ces_response_logs(session, ces_project_id, session_id)
+    if INCLUDE_CLOUD_LOGS:
+        # Wait any remaining INITIAL_DELAY_SECONDS before querying Cloud Logging so final entries are indexed
+        if not slept_for_logging_delay and INITIAL_DELAY_SECONDS > 0:
+            remaining_delay = INITIAL_DELAY_SECONDS - (time.monotonic() - request_started_at)
+            if remaining_delay > 0:
+                time.sleep(remaining_delay)
+            slept_for_logging_delay = True
+
+        log_start_time, log_end_time = _compute_log_time_window(event_info, conv=conv)
+        logger.info(
+            f"Fetching Cloud Logging entries for session {session_id} "
+            f"(df_project={df_project_id}, ces_project={ces_project_id})..."
+        )
+        try:
+            fetched_audit_entries, incoming_call_entries, ces_response_entries = fetch_conversation_logs(
+                session,
+                df_project_id=df_project_id,
+                ces_project_id=ces_project_id,
+                session_id=session_id,
+                include_audit=not audit_fetched_early,
+                include_incoming_call=True,
+                include_ces_responses=True,
+                start_time=log_start_time,
+                end_time=log_end_time,
+            )
+        except CloudLoggingRetryableError as e:
+            retry_status = 429 if e.status_code == 429 else 503
+            logger.warning(
+                f"Deferring session {session_id} for Pub/Sub retry (HTTP {retry_status}): {e}"
+            )
+            return f"Transient error querying Cloud Logging: {e}", retry_status
+        if not audit_fetched_early:
+            audit_entries = _ensure_trigger_entry(
+                fetched_audit_entries, event_info.get("audit_log_entry")
+            )
+    else:
+        audit_entries = _ensure_trigger_entry([], event_info.get("audit_log_entry"))
+        incoming_call_entries = []
+        ces_response_entries = []
 
     logger.info(
         f"Session {session_id}: fetched {len(turns)} turn(s), "

@@ -1793,6 +1793,10 @@ def convert_to_trace_spans(
             parsed = parse_time(end_str)
             if parsed is not None:
                 conv_end = parsed
+            if conv_start is None and response_obj.get("startTime"):
+                parsed_start = parse_time(response_obj.get("startTime"))
+                if parsed_start is not None:
+                    conv_start = parsed_start
 
     # 3. Fallback to turn spans if logs didn't contain conversation start/end
     if conv_start is None or conv_end is None:

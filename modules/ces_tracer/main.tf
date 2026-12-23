@@ -55,7 +55,7 @@ resource "google_service_account" "ces_tracer_sa" {
 
 # Grant Logging Viewer permission to read Dialogflow audit, incoming_call, and CES response logs
 resource "google_project_iam_member" "logging_viewer" {
-  for_each = var.grant_project_iam_roles ? toset(local.unique_ces_projects) : []
+  for_each = var.grant_project_iam_roles && var.include_cloud_logs ? toset(local.unique_ces_projects) : []
   project  = each.value
   role     = "roles/logging.viewer"
   member   = "serviceAccount:${google_service_account.ces_tracer_sa.email}"
@@ -63,7 +63,7 @@ resource "google_project_iam_member" "logging_viewer" {
 
 # Grant Private Logs Viewer permission to read Dialogflow Data Access audit logs (private logs)
 resource "google_project_iam_member" "logging_private_viewer" {
-  for_each = var.grant_project_iam_roles ? toset(local.unique_ces_projects) : []
+  for_each = var.grant_project_iam_roles && var.include_cloud_logs ? toset(local.unique_ces_projects) : []
   project  = each.value
   role     = "roles/logging.privateLogViewer"
   member   = "serviceAccount:${google_service_account.ces_tracer_sa.email}"
@@ -146,6 +146,11 @@ resource "google_cloud_run_v2_service" "ces_tracer" {
       env {
         name  = "INITIAL_DELAY_SECONDS"
         value = tostring(var.initial_delay_seconds)
+      }
+
+      env {
+        name  = "INCLUDE_CLOUD_LOGS"
+        value = tostring(var.include_cloud_logs)
       }
 
       env {
