@@ -182,10 +182,14 @@ terraform destroy
 
 ## Gemini for CX Observability Agent Skills
 
-The `skills/` directory contains reusable agent skills and scripts for discovering Gemini for CX topologies and querying Cloud Logging across Gemini for CX products. Skill, directory, and configuration file names keep the legacy `gecx` identifier for backwards compatibility:
+The [`skills/`](skills/README.md) directory contains reusable, vendor-agnostic agent skills and scripts for discovering Gemini for CX topologies, querying Cloud Logging, auditing alert policies, and triaging production incidents (see [skills/README.md](skills/README.md) for the full reference). Skill, directory, and configuration file names keep the legacy `gecx` identifier for backwards compatibility:
 
 *   **Environment Discovery (`skills/discover-gecx-environments`):** Automatically discovers CCaaS contact centers, Dialogflow CX agents, Dialogflow Conversation Profiles, CX Agent Studio (CES) apps, CX Insights settings and summarization generators, and central log destinations across GCP projects via native REST APIs. Generates and updates a local `gecx_environments.yaml` configuration file based on [gecx_environments.yaml.sample](gecx_environments.yaml.sample).
 *   **Log Query & Correlation (`skills/query-gecx-logs`):** Provides diagnostic workflows and ready-to-use Cloud Logging and BigQuery Log Analytics SQL query templates for analyzing CCaaS session lifecycles, Dialogflow Telephony (`incoming_call` via Phone Gateway and SIP Telephony Integration), virtual agent sessions, CX Insights ingestion/update logs, and cross-product interaction correlation.
+*   **Alert Policy Fidelity Audit (`skills/audit-alert-policy-fidelity`):** Audits Cloud Monitoring alert policies for display name vs. threshold drift, TPS vs. cumulative delta unit mismatches, hidden filter exclusions, and false absence auto-resolves.
+*   **DFCX Webhook, Apigee & Handoff Loop Triage (`skills/triage-dfcx-apigee-webhooks`):** Correlates Dialogflow CX webhook 4xx/5xx errors, Apigee proxy faults/TPS spikes, and DFCX ↔ CES handoff loops via `Execution Sequence` and Apigee fault logs.
+*   **CCaaS Agent Location & Site Correlation (`skills/correlate-ccaip-agent-location`):** Correlates agent-side CCaaS / Twilio WebRTC errors with physical site, vendor, and WFH metadata in BigQuery to isolate local site/VDI network issues from platform blips.
+*   **Data Access & Deployment Audit Triage (`skills/triage-data-access-and-deploy-audits`):** Triages Data Access audit alerts (separating benign read-only Console UI checks from mutations) and correlates Dialogflow CX `Agents.RestoreAgent` CI/CD deployments across host projects.
 
 ## Interaction Tracing Scripts
 
